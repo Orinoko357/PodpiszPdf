@@ -5,17 +5,17 @@ using System.Text.Json;
 
 namespace PodpiszPdf.Core;
 
-/// <summary>Nowsza wersja programu dostępna w publicznym repozytorium wydań.</summary>
+/// <summary>Nowsza wersja programu dostępna w wydaniach publicznego repozytorium programu.</summary>
 public sealed record DostepnaAktualizacja(Version Wersja, Uri AdresPliku, string Sha256, Uri Strona, string Opis);
 
 /// <summary>
-/// Sprawdzanie i pobieranie aktualizacji z wydań GitHub (publiczne repozytorium tylko z plikami programu).
+/// Sprawdzanie i pobieranie aktualizacji z wydań GitHub publicznego repozytorium programu (Orinoko357/PodpiszPdf).
 /// Każde wydanie zawiera instalator <c>PodpiszPdf.msi</c>, <c>PodpiszPdf.msi.sha256</c> i podpis <c>PodpiszPdf.msi.sig</c>:
 /// podpis (klucz spoza GitHuba, <see cref="PodpisAktualizacji"/>) potwierdza wersję i sumę, a pobrany plik musi mieć tę sumę.
 /// </summary>
 public static class Aktualizacje
 {
-    public const string Repozytorium = "Orinoko357/PodpiszPdf-wydania";
+    public const string Repozytorium = "Orinoko357/PodpiszPdf";
     public const string NazwaPliku = "PodpiszPdf.msi";
     public const string NazwaSumy = "PodpiszPdf.msi.sha256";
 

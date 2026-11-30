@@ -214,7 +214,8 @@ jobs:
         run: |
           # Aktualizacja: najpierw opublikowane wydanie, na nie nowy instalator (gdy ma wyższy numer).
           $wersja = [version](([xml](Get-Content src/PodpiszPdf/PodpiszPdf.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
-          $najnowsze = Invoke-RestMethod https://api.github.com/repos/Orinoko357/PodpiszPdf-wydania/releases/latest -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          # Ostatnie wydanie tego repozytorium (stąd program pobiera aktualizacje); brak wydań — bez testu aktualizacji.
+          $najnowsze = try { Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases/latest" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } } catch { $null }
           $poprzednia = if ($najnowsze) { [version]($najnowsze.tag_name.TrimStart('v')) } else { $null }
           $testAktualizacji = $poprzednia -and $poprzednia -lt $wersja -and ($najnowsze.assets.name -contains 'PodpiszPdf.msi')
           if ($testAktualizacji) {
@@ -408,7 +409,6 @@ jobs:
       group: wydanie
       cancel-in-progress: false
     env:
-      TOKEN_WYDANIA: ${{ secrets.TOKEN_WYDANIA }}
       KLUCZ_AKTUALIZACJI: ${{ secrets.KLUCZ_AKTUALIZACJI }}
       WERSJA: ${{ needs.build.outputs.wersja }}
       GH_TOKEN: ${{ github.token }}
@@ -473,24 +473,14 @@ jobs:
           echo "$publiczny" | base64 -d > "$RUNNER_TEMP/publiczny.der"
           openssl dgst -sha256 -verify "$RUNNER_TEMP/publiczny.der" -keyform DER -signature "$RUNNER_TEMP/podpis.der" "$RUNNER_TEMP/wiadomosc.txt"
 
+      # Wydanie w tym (publicznym) repozytorium — stąd zainstalowany program pobiera aktualizacje.
       - name: Wydanie (Release)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.build.outputs.wersja }}
           target_commitish: ${{ github.sha }}
           name: PodpiszPdf v${{ needs.build.outputs.wersja }}
-          files: pliki/*
-          generate_release_notes: true
-
-      # Publiczne repozytorium wydań — stąd program pobiera aktualizacje.
-      - name: Wydanie w repozytorium aktualizacji
-        if: env.TOKEN_WYDANIA != ''
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: Orinoko357/PodpiszPdf-wydania
-          token: ${{ secrets.TOKEN_WYDANIA }}
-          tag_name: v${{ needs.build.outputs.wersja }}
-          name: PodpiszPdf v${{ needs.build.outputs.wersja }}
+          make_latest: true
           body: |
             Kwalifikowany podpis elektroniczny PAdES plików PDF. Pobierz i uruchom instalator **PodpiszPdf.msi**
             (Windows 10/11, 64-bit, instalacja dla całego komputera). Zainstalowany program aktualizuje się sam.
@@ -505,13 +495,13 @@ jobs:
             (albo Ustawienia systemowe → Prywatność i ochrona → „Otwórz mimo to”). Karta działa przez bibliotekę
             PKCS#11 z oprogramowania karty (np. proCertum CardManager).
           files: pliki/*
+          generate_release_notes: true
 
-      # Sprawdzenie tak, jak robi to program: najnowsze wydanie w repozytorium aktualizacji ma instalator i sumę.
-      - name: Kontrola repozytorium aktualizacji
-        if: env.TOKEN_WYDANIA != ''
+      # Sprawdzenie tak, jak robi to program: najnowsze wydanie repozytorium ma instalator, sumę i podpis.
+      - name: Kontrola wydania dla aktualizacji
         run: |
           sleep 5
-          curl -sf -H "Authorization: Bearer $TOKEN_WYDANIA" https://api.github.com/repos/Orinoko357/PodpiszPdf-wydania/releases/latest -o najnowsze.json
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/releases/latest" -o najnowsze.json
           jq -r '.tag_name, (.assets[].name)' najnowsze.json
-          [ "$(jq -r .tag_name najnowsze.json)" = "v${{ needs.build.outputs.wersja }}" ] || { echo "::error::Najnowsze wydanie w repozytorium aktualizacji to nie v${{ needs.build.outputs.wersja }}"; exit 1; }
+          [ "$(jq -r .tag_name najnowsze.json)" = "v${{ needs.build.outputs.wersja }}" ] || { echo "::error::Najnowsze wydanie to nie v${{ needs.build.outputs.wersja }}"; exit 1; }
           jq -e '[.assets[].name] | index("PodpiszPdf.msi") and index("PodpiszPdf.msi.sha256") and index("PodpiszPdf.msi.sig")' najnowsze.json > /dev/null || { echo "::error::Brak instalatora, sumy lub podpisu"; exit 1; }

@@ -19,7 +19,7 @@ w GitHub **Releases** — bez pytania użytkownika:
    `v<wersja>`, zadanie `wydanie` (środowisko GitHub `wydanie`) **czeka na zatwierdzenie przez użytkownika**
    („Review deployments” → „Approve”). Poproś go o to po zakończeniu budowania. Po zatwierdzeniu zadanie
    podpisuje aktualizację (`PodpiszPdf.msi.sig`, sekret `KLUCZ_AKTUALIZACJI`), tworzy znacznik, wydanie
-   z `PodpiszPdf.msi` (i obrazami DMG dla macOS z zadania `macos`) i kopię w repozytorium aktualizacji.
+   z `PodpiszPdf.msi` (i obrazami DMG dla macOS z zadania `macos`) w tym repozytorium — stąd program pobiera aktualizacje.
    (Wypychanie znaczników z sesji Claude Code bywa zablokowane — dlatego wydanie tworzy GitHub Actions;
    ręczne `workflow_dispatch` działa tylko dla workflowów z gałęzi `main`.)
 4. Sprawdź, że wydanie istnieje i ma plik `PodpiszPdf.msi`, i podaj użytkownikowi link.
@@ -58,8 +58,9 @@ Zmiany niewpływające na program (tylko dokumentacja, `CLAUDE.md`) nie wymagaj�
 
 ## Integracja z Windows (3.0)
 
-- Aktualizacje: `PodpiszPdf.Core/Aktualizacje.cs` czyta `releases/latest` publicznego repo `Orinoko357/PodpiszPdf-wydania`
-  (wymaga `PodpiszPdf.msi`, `PodpiszPdf.msi.sha256` i `PodpiszPdf.msi.sig` w wydaniu; aktualizacja uruchamia msiexec); workflow publikuje tam z sekretem `TOKEN_WYDANIA`.
+- Aktualizacje: `PodpiszPdf.Core/Aktualizacje.cs` czyta `releases/latest` publicznego repo programu `Orinoko357/PodpiszPdf`
+  (wymaga `PodpiszPdf.msi`, `PodpiszPdf.msi.sha256` i `PodpiszPdf.msi.sig` w wydaniu; aktualizacja uruchamia msiexec).
+  Osobne repozytorium `PodpiszPdf-wydania` nie jest już używane (od 4.3.0.1) — wersje do 4.3.0.0 szukały aktualizacji tam.
 - Podpis aktualizacji (`PodpiszPdf.Core/PodpisAktualizacji.cs`): ECDSA P-256 nad „wersja + plik + SHA-256”; program
   ma wbudowane klucze publiczne (główny + zapasowy offline) i bez ważnego podpisu nie instaluje aktualizacji.
   Klucz prywatny główny tylko w sekrecie środowiska `wydanie` — nigdy w repozytorium ani w rozmowie.

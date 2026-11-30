@@ -59,8 +59,8 @@ Dwuklik pliku PDF pokazuje wtedy okno **Podpisz / Przeglądaj** — *Przeglądaj
 (Reader), a gdy go nie ma — w aplikacji, która otwierała PDF wcześniej, albo w Microsoft Edge. Wybór można
 zapamiętać (zmiana: *Ustawienia → Program → Po otwarciu pliku PDF*).
 
-**Aktualizacje:** program raz dziennie sprawdza publiczne repozytorium wydań
-[Orinoko357/PodpiszPdf-wydania](https://github.com/Orinoko357/PodpiszPdf-wydania/releases) i informuje o nowej wersji
+**Aktualizacje:** program raz dziennie sprawdza wydania tego repozytorium
+([Releases](https://github.com/Orinoko357/PodpiszPdf/releases)) i informuje o nowej wersji
 (pasek w oknie, powiadomienie z zasobnika). *Zaktualizuj teraz* pobiera instalator, sprawdza podpis wydania
 (klucz PodpiszPdf spoza GitHuba — bez ważnego podpisu aktualizacja jest blokowana) i sumę SHA-256, instaluje
 nową wersję i ją uruchamia. Ręcznie: *Ustawienia → Informacje → Sprawdź teraz*.
@@ -205,7 +205,6 @@ Wydanie powstaje w zadaniu `wydanie`, które czeka na zatwierdzenie w środowisk
 |---|---|---|
 | `CERTYFIKAT_PFX` | repozytorium | Certyfikat CN=PodpisPdf (PFX w Base64, hasło `PodpisPdf`) do podpisu pakietu menu Windows 11. Bez niego wydanie nie zawiera pakietu menu. |
 | `KLUCZ_AKTUALIZACJI` | środowisko `wydanie` | Klucz prywatny ECDSA P-256 (PEM) do podpisu aktualizacji. Klucz zapasowy — tylko offline. Bez klucza nie ma wydania. |
-| `TOKEN_WYDANIA` | środowisko `wydanie` | Token z prawem zapisu (*Contents: Read and write*) tylko do `Orinoko357/PodpiszPdf-wydania`. Bez niego wydanie nie trafia do repozytorium aktualizacji. |
 
 Każde wydanie zawiera `PodpiszPdf.msi`, `PodpiszPdf.msi.sha256`, `PodpiszPdf.msi.sig` (podpis sprawdzany przez
 aktualizację), `PodpiszPdf.cer` oraz obrazy dla macOS `PodpiszPdf-macOS-AppleSilicon.dmg` i `PodpiszPdf-macOS-Intel.dmg`
