@@ -45,7 +45,11 @@ public class AktualizacjeTesty
         var wydanie = $"{{\"tag_name\":\"{znacznik}\",\"html_url\":\"https://github.com/x/releases/tag/{znacznik}\",\"body\":\"Opis zmian\",\"assets\":{zalaczniki}}}";
         return Aktualizacje.UtworzKlienta(new Serwer(new()
         {
-            [Aktualizacje.AdresNajnowszego.ToString()] = () => Tekst(wydanie),
+            // Lista wydań jak w repozytorium: obok PodpiszPdf także wydania innego programu (weryfikatora).
+            [Aktualizacje.AdresWydan.ToString()] = () => Tekst(
+                "[{\"tag_name\":\"weryfikator-v9.9.0.0\",\"assets\":[]}," + wydanie +
+                ",{\"tag_name\":\"v99.0.0.0\",\"draft\":true,\"assets\":[]},{\"tag_name\":\"v98.0.0.0\",\"prerelease\":true,\"assets\":[]}" +
+                ",{\"tag_name\":\"v1.0.0.0\",\"assets\":[]}]"),
             ["https://example.org/PodpiszPdf.msi.sha256"] = () => Tekst($"{suma ?? Suma}  PodpiszPdf.msi\n"),
             ["https://example.org/PodpiszPdf.msi.sig"] = () => Tekst(podpis ?? Podpisz(znacznik, suma ?? Suma)),
             ["https://example.org/PodpiszPdf.msi"] = () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(plik ?? NowyProgram) },
@@ -137,8 +141,25 @@ public class AktualizacjeTesty
     [Fact]
     public async Task BrakWydanToBrakAktualizacji()
     {
-        using var klient = Aktualizacje.UtworzKlienta(new Serwer(new()));
+        using var klient = Aktualizacje.UtworzKlienta(new Serwer(new() { [Aktualizacje.AdresWydan.ToString()] = () => Tekst("[]") }));
         Assert.Null(await Sprawdz(klient, new Version(3, 0)));
+    }
+
+    // Niedostępne repozytorium to błąd (komunikat w programie), a nie „masz najnowszą wersję”.
+    [Fact]
+    public async Task BrakRepozytoriumToBlad()
+    {
+        using var klient = Aktualizacje.UtworzKlienta(new Serwer(new()));
+        await Assert.ThrowsAsync<HttpRequestException>(() => Sprawdz(klient, new Version(3, 0)));
+    }
+
+    // Wydania innego programu w tym samym repozytorium (np. weryfikatora) nie zasłaniają wydań PodpiszPdf.
+    [Fact]
+    public async Task WydaniaInnegoProgramuSaPomijane()
+    {
+        using var klient = Klient("v3.0.0.1");
+        var a = await Sprawdz(klient, new Version(3, 0, 0, 0));
+        Assert.Equal(new Version(3, 0, 0, 1), a!.Wersja);
     }
 
     [Fact]

@@ -19,7 +19,36 @@ public static class Aktualizacje
     public const string NazwaPliku = "PodpiszPdf.msi";
     public const string NazwaSumy = "PodpiszPdf.msi.sha256";
 
-    public static Uri AdresNajnowszego => new($"https://api.github.com/repos/{Repozytorium}/releases/latest");
+    /// <summary>
+    /// Lista ostatnich wydań. Nie „releases/latest”: w repozytorium są też wydania innych programów
+    /// (np. „weryfikator-v1.2.0.0”), a najnowsze z nich nie musi być wydaniem PodpiszPdf.
+    /// </summary>
+    public static Uri AdresWydan => new($"https://api.github.com/repos/{Repozytorium}/releases?per_page=50");
+
+    /// <summary>
+    /// Najnowsze wydanie PodpiszPdf z listy wydań: znacznik „v” + numer wersji (np. v4.3.0.1), bez wersji roboczych
+    /// i przedpremierowych. Wydania innych programów (np. „weryfikator-v1.2.0.0”) są pomijane.
+    /// </summary>
+    public static (JsonElement Wydanie, Version Wersja)? NajnowszeWydanie(JsonElement lista)
+    {
+        if (lista.ValueKind != JsonValueKind.Array)
+            return null;
+        (JsonElement, Version)? najlepsze = null;
+        foreach (var w in lista.EnumerateArray())
+        {
+            if (Logiczna(w, "draft") || Logiczna(w, "prerelease"))
+                continue;
+            var znacznik = Tekst(w, "tag_name");
+            if (znacznik == null || znacznik.Length < 2 || char.ToLowerInvariant(znacznik[0]) != 'v' || !char.IsDigit(znacznik[1]))
+                continue;
+            if (WersjaZeZnacznika(znacznik) is { } wersja && (najlepsze == null || wersja > najlepsze.Value.Item2))
+                najlepsze = (w, wersja);
+        }
+        return najlepsze;
+    }
+
+    private static bool Logiczna(JsonElement element, string nazwa) =>
+        element.TryGetProperty(nazwa, out var w) && w.ValueKind == JsonValueKind.True;
 
     public static Uri StronaWydan => new($"https://github.com/{Repozytorium}/releases");
 
@@ -56,15 +85,10 @@ public static class Aktualizacje
     internal static async Task<DostepnaAktualizacja?> SprawdzAsync(HttpClient klient, Version biezaca, IReadOnlyList<string>? klucze,
         CancellationToken anuluj = default)
     {
-        using var odpowiedz = await klient.GetAsync(AdresNajnowszego, anuluj).ConfigureAwait(false);
-        if (odpowiedz.StatusCode == HttpStatusCode.NotFound)
-            return null; // repozytorium bez wydań
-        odpowiedz.EnsureSuccessStatusCode();
+        using var odpowiedz = await klient.GetAsync(AdresWydan, anuluj).ConfigureAwait(false);
+        odpowiedz.EnsureSuccessStatusCode(); // brak repozytorium to błąd, nie „masz najnowszą wersję”
         using var json = await JsonDocument.ParseAsync(await odpowiedz.Content.ReadAsStreamAsync(anuluj).ConfigureAwait(false), cancellationToken: anuluj).ConfigureAwait(false);
-        var wydanie = json.RootElement;
-
-        var wersja = WersjaZeZnacznika(Tekst(wydanie, "tag_name"));
-        if (wersja == null || wersja <= Normalizuj(biezaca))
+        if (NajnowszeWydanie(json.RootElement) is not var (wydanie, wersja) || wersja <= Normalizuj(biezaca))
             return null;
 
         Uri? plik = null, suma = null, podpis = null;

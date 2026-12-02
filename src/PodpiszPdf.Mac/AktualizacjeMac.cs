@@ -15,13 +15,10 @@ internal static class AktualizacjeMac
     {
         using var klient = Aktualizacje.UtworzKlienta();
         klient.Timeout = TimeSpan.FromSeconds(30);
-        using var odpowiedz = await klient.GetAsync(Aktualizacje.AdresNajnowszego, anuluj);
-        if (!odpowiedz.IsSuccessStatusCode)
-            return null;
+        using var odpowiedz = await klient.GetAsync(Aktualizacje.AdresWydan, anuluj);
+        odpowiedz.EnsureSuccessStatusCode();
         using var json = await JsonDocument.ParseAsync(await odpowiedz.Content.ReadAsStreamAsync(anuluj), cancellationToken: anuluj);
-        var wydanie = json.RootElement;
-        var wersja = Aktualizacje.WersjaZeZnacznika(wydanie.TryGetProperty("tag_name", out var t) ? t.GetString() : null);
-        if (wersja == null || wersja <= biezaca)
+        if (Aktualizacje.NajnowszeWydanie(json.RootElement) is not var (wydanie, wersja) || wersja <= biezaca)
             return null;
         if (wydanie.TryGetProperty("assets", out var zalaczniki) && zalaczniki.ValueKind == JsonValueKind.Array)
         {

@@ -215,7 +215,10 @@ jobs:
           # Aktualizacja: najpierw opublikowane wydanie, na nie nowy instalator (gdy ma wyższy numer).
           $wersja = [version](([xml](Get-Content src/PodpiszPdf/PodpiszPdf.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
           # Ostatnie wydanie tego repozytorium (stąd program pobiera aktualizacje); brak wydań — bez testu aktualizacji.
-          $najnowsze = try { Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases/latest" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } } catch { $null }
+          # Tylko wydania PodpiszPdf (znacznik v<numer>) — w repozytorium są też wydania weryfikatora.
+          $wydania = Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases?per_page=50" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $najnowsze = $wydania | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+(\.\d+){1,3}$' } |
+            Sort-Object { [version]($_.tag_name.TrimStart('v')) } -Descending | Select-Object -First 1
           $poprzednia = if ($najnowsze) { [version]($najnowsze.tag_name.TrimStart('v')) } else { $null }
           $testAktualizacji = $poprzednia -and $poprzednia -lt $wersja -and ($najnowsze.assets.name -contains 'PodpiszPdf.msi')
           if ($testAktualizacji) {
@@ -501,7 +504,10 @@ jobs:
       - name: Kontrola wydania dla aktualizacji
         run: |
           sleep 5
-          curl -sf -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/releases/latest" -o najnowsze.json
+          # Jak program: najwyższa wersja wśród wydań PodpiszPdf (znacznik v<numer>), bez wydań weryfikatora.
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/releases?per_page=50" -o wydania.json
+          jq '[.[] | select((.draft|not) and (.prerelease|not) and (.tag_name|test("^v[0-9]+(\\.[0-9]+){1,3}$")))]
+              | sort_by(.tag_name | ltrimstr("v") | split(".") | map(tonumber)) | last' wydania.json > najnowsze.json
           jq -r '.tag_name, (.assets[].name)' najnowsze.json
           [ "$(jq -r .tag_name najnowsze.json)" = "v${{ needs.build.outputs.wersja }}" ] || { echo "::error::Najnowsze wydanie to nie v${{ needs.build.outputs.wersja }}"; exit 1; }
           jq -e '[.assets[].name] | index("PodpiszPdf.msi") and index("PodpiszPdf.msi.sha256") and index("PodpiszPdf.msi.sig")' najnowsze.json > /dev/null || { echo "::error::Brak instalatora, sumy lub podpisu"; exit 1; }

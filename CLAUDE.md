@@ -61,6 +61,7 @@ Zmiany niewpływające na program (tylko dokumentacja, `CLAUDE.md`) nie wymagaj�
 - Aktualizacje: `PodpiszPdf.Core/Aktualizacje.cs` czyta `releases/latest` publicznego repo programu `Orinoko357/PodpiszPdf`
   (wymaga `PodpiszPdf.msi`, `PodpiszPdf.msi.sha256` i `PodpiszPdf.msi.sig` w wydaniu; aktualizacja uruchamia msiexec).
   Osobne repozytorium `PodpiszPdf-wydania` nie jest już używane (od 4.3.0.1) — wersje do 4.3.0.0 szukały aktualizacji tam.
+  Od 4.3.0.2 lista wydań, nie `releases/latest`: w repo są też wydania weryfikatora (`weryfikator-v…`) — liczą się tylko znaczniki `v<numer>`.
 - Podpis aktualizacji (`PodpiszPdf.Core/PodpisAktualizacji.cs`): ECDSA P-256 nad „wersja + plik + SHA-256”; program
   ma wbudowane klucze publiczne (główny + zapasowy offline) i bez ważnego podpisu nie instaluje aktualizacji.
   Klucz prywatny główny tylko w sekrecie środowiska `wydanie` — nigdy w repozytorium ani w rozmowie.
