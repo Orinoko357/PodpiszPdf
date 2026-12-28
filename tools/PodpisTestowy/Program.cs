@@ -2,7 +2,7 @@
 // żeby sprawdzić format podpisu w Adobe Reader i EU DSS. Nie służy do podpisów produkcyjnych.
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using PodpisPdf.Core;
+using PodpiszPdf.Core;
 
 const string Pomoc = """
     Użycie:
@@ -22,7 +22,7 @@ try
             return 0;
 
         case "podpisz" when args.Length >= 4:
-            using (var cert = new X509Certificate2(args[2], args[3], X509KeyStorageFlags.EphemeralKeySet))
+            using (var cert = new X509Certificate2(args[2], args[3], PodpiszPdf.Core.KluczeTymczasowe.Flagi))
             {
                 var tsa = KlientZnacznikaCzasu.DlaAdresu(args.ElementAtOrDefault(4) ?? "http://time.certum.pl");
                 var wyjscie = PodpisywaczPdf.NazwaPlikuWynikowego(args[1], "_podpisany");

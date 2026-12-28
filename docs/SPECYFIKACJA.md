@@ -1,4 +1,4 @@
-# PodpisPdf — specyfikacja
+# PodpiszPdf — specyfikacja
 
 Mała aplikacja na Windows do składania **kwalifikowanego podpisu elektronicznego** pod dokumentami **PDF**.
 Podpis zawiera **znacznik czasu** i **widoczną wizualizację** na stronie dokumentu.
@@ -22,11 +22,11 @@ Typowe zastosowanie w SZUP: podpisywanie wniosków PDF z polem „Podpis kwalifi
 
 ## 2. Jak to działa dla użytkownika
 
-1. Użytkownik uruchamia `PodpisPdf.exe` i przeciąga plik PDF do okna (albo wybiera go przyciskiem).
+1. Użytkownik uruchamia `PodpiszPdf.exe` i przeciąga plik PDF do okna (albo wybiera go przyciskiem).
 2. Wybiera certyfikat z listy.
 3. Klika **Podpisz**; otwiera się podgląd wszystkich stron, na którym kliknięciem wskazuje miejsce podpisu.
 4. Sterownik karty pokazuje własne okno do wpisania PIN-u. Aplikacja nie widzi PIN-u.
-5. Aplikacja pobiera znacznik czasu i zapisuje wynik obok oryginału: `wniosek.pdf` → `wniosek_podpisany.pdf`. Oryginał zostaje bez zmian.
+5. Aplikacja pobiera znacznik czasu i zapisuje podpisany dokument w miejsce oryginału (podpis dopisany przyrostowo). Opcjonalnie (ustawienia) jako nowy plik obok oryginału: `wniosek.pdf` → `wniosek_podpisany.pdf`.
 6. Na koniec wyświetla komunikat o powodzeniu albo zrozumiały opis błędu, np. brak karty, zły PIN, serwer znacznika czasu niedostępny.
 
 ---
@@ -60,11 +60,11 @@ Opcjonalnie, do decyzji: poziom **B-LT**, czyli dołączenie do pliku danych OCS
 
 ## 5. Wizualizacja podpisu
 
-Tekst czcionką Arial: imię i nazwisko 11 pt, nagłówek i data 8 pt, stanowisko 7–9 pt (dopasowane do szerokości pozostałych wierszy). Rozmiar prostokąta wynika z treści; na podglądzie można go narysować myszą w skali 0,6–3× (treść skaluje się proporcjonalnie, proporcje stałe), bez ramki i z przezroczystym tłem, w miejscu wskazanym kliknięciem na podglądzie. Zawiera:
+Tekst czcionką Arial: imię i nazwisko 11 pt, nagłówek i data 8 pt, stanowisko 7–9 pt (dopasowane do szerokości pozostałych wierszy). Rozmiar prostokąta wynika z treści; na podglądzie można go narysować myszą w innym rozmiarze, pokazywanym jako wielkość imienia i nazwiska (7–33 pt, co 0,5 pt; reszta treści skaluje się proporcjonalnie, proporcje stałe), bez ramki i z przezroczystym tłem, w miejscu wskazanym kliknięciem na podglądzie. Zawiera:
 
 | Element | Źródło | Obowiązkowy |
 |---|---|---|
-| **Nagłówek „Podpisano elektronicznie przez:”** | Stały tekst na samej górze, przed imieniem i nazwiskiem | tak |
+| **Nagłówek „PODPISANO ELEKTRONICZNIE”** (wersaliki, mniejszy, szary) | Stały tekst na samej górze, przed imieniem i nazwiskiem | tak |
 | **Imię i nazwisko** (zawsze pogrubione) | Z certyfikatu (pola *GivenName* i *Surname*; jeśli ich brak, pole *CN*) | tak |
 | **Stanowisko** | Wpisane w ustawieniach programu; Enter wymusza podział wiersza, bez tego zawija się samo do dwóch wierszy (gdy i to za mało — prostokąt się poszerza) | nie |
 | **Logo** | Plik SVG lub PDF (wektorowe) albo PNG/JPG wskazany w ustawieniach; kopia zapisywana w folderze ustawień; grafika wektorowa pozostaje wektorowa, rastrowa w oryginalnej rozdzielczości; puste marginesy pomijane | nie |
@@ -80,21 +80,21 @@ Pusty element (np. brak logo) znika, a prostokąt dopasowuje się do reszty. Czc
 
 ## 6. Ustawienia programu
 
-Zapisywane w pliku `%APPDATA%\PodpisPdf\config.json` i edytowane w oknie „Ustawienia”:
+Zapisywane w pliku `%APPDATA%\PodpiszPdf\config.json` i edytowane w oknie „Ustawienia”:
 
 - stanowisko (tekst, opcjonalny),
-- logo (SVG, PDF, PNG lub JPG, opcjonalne) — kopia pliku zapisywana jako `%APPDATA%\PodpisPdf\logo.*`,
+- logo (SVG, PDF, PNG lub JPG, opcjonalne) — kopia pliku zapisywana jako `%APPDATA%\PodpiszPdf\logo.*`,
 - adres serwera znacznika czasu oraz opcjonalnie login i hasło,
 - położenie początkowe wizualizacji na podglądzie: strona (pierwsza, ostatnia albo numer), narożnik i odległość od krawędzi,
-- uruchamianie przy logowaniu do Windows (kopia programu w `%APPDATA%\PodpisPdf`, aktualizowana przez nowszą wersję),
-- minimalizacja do zasobnika systemowego, pozycja „Podpisz w PodpisPdf” w menu kontekstowym plików PDF,
-- przyrostek nazwy pliku wynikowego (domyślnie `_podpisany`).
+- uruchamianie przy logowaniu do Windows (kopia programu w `%APPDATA%\PodpiszPdf`, aktualizowana przez nowszą wersję),
+- minimalizacja do zasobnika systemowego, pozycja „Podpisz w PodpiszPdf” w menu kontekstowym plików PDF,
+- zapis jako nowy plik z przyrostkiem zamiast zastąpienia oryginału (domyślnie wyłączony) i przyrostek (domyślnie `_podpisany`).
 
 ---
 
 ## 7. Technologia
 
-- **C# / .NET 10, WinUI 3 (Windows App SDK, bez pakietu MSIX).** Wynikiem jest jeden plik `PodpisPdf.exe` (self-contained), który nie wymaga instalacji .NET.
+- **C# / .NET 10, WinUI 3 (Windows App SDK, bez pakietu MSIX).** Wynikiem jest jeden plik `PodpiszPdf.exe` (self-contained), który nie wymaga instalacji .NET.
 - **iText 9 + BouncyCastle** do podpisu PAdES. Licencja AGPL: przy użytku wewnętrznym albo udostępnieniu kodu źródłowego nie ma problemu.
 - Dostęp do klucza przez mechanizmy kryptograficzne Windows (CNG/CSP), czyli przez sterownik producenta karty.
 - System: Windows 10 lub 11, 64-bit.
