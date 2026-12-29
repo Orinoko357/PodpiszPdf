@@ -131,8 +131,9 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 | `sophie-work-in-progress` | gałąź robocza (od 29.12.2026); z niej idą pull requesty do `main` |
 | `zrzuty-ekranu` | nie jest gałęzią pracy — przebieg `Build` tworzy ją od nowa po każdym wypchnięciu (zrzuty ekranu programu dla Windows w obu motywach) |
 
-Porządki 29.12.2026: wszystko scalono do `main`, a pozostałe gałęzie (`claude/work-in-progress`, `claude/new-session-sznvwc`,
-`zrzuty-weryfikator` i ówczesna `zrzuty-ekranu`) przeznaczono do usunięcia; ich ostatnie commity są zapisane, więc można je odtworzyć.
+Porządki 29.12.2026: wszystko scalono do `main`, a pozostałe gałęzie usunięto: `claude/work-in-progress` (`fdd6dcc`),
+`claude/new-session-sznvwc` (`86ef15d`), `zrzuty-weryfikator` (`fb0d520`) i ówczesną `zrzuty-ekranu` (`122eb82`);
+odtworzenie: `git push origin <SHA>:refs/heads/<gałąź>`.
 Weryfikator ma od 28.12.2026 własne repozytorium [`Orinoko357/weryfikator`](https://github.com/Orinoko357/weryfikator);
 jego stare wydania `weryfikator-v1.0.0.0`–`v1.2.0.0` zostały w wydaniach PodpiszPdf (program je pomija).
 
