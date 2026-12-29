@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Kontrola wydania PodpiszPdf dla opiekuna programu: przed wydaniem (stan main,
+# numer wersji) i po wydaniu (komplet plików, sumy SHA-256, podpis aktualizacji
+# tak, jak sprawdza go program). Skrypt niczego nie wydaje i nie zmienia na
+# GitHubie; wydanie tworzy przebieg Build (zadanie „wydanie”). Opis: plik
+# docs/podpiszpdf-informacje-i-historia.md, sekcja 2, „Procedura wydania
+# i aktualizacji”.
+#
+# Użycie:
+#   sprawdz-wydanie.sh przed [--proba]
+#   sprawdz-wydanie.sh po [--zachowaj] [WERSJA]
+#
+# Opcje:
+#   --proba      (przed) bez git pull: tylko git fetch i porównanie z origin/main
+#   --zachowaj   (po) zostawia pobrane pliki wydania w ~/kopie/podpiszpdf-v<WERSJA>
+#                (instalator do ręcznej instalacji lub powrotu do tej wersji)
+#   -h, --pomoc  ta pomoc
+#
+# Wymaga: bash, git, curl, openssl, python3 (Linux, macOS, WSL).
+# Repozytorium: katalog nad skryptem. Token GitHub (opcjonalny, przy limicie
+# zapytań API) czytany ze zmiennej GH_TOKEN i podawany curl przez stdin, nigdy
+# w poleceniu ani na ekranie.
+#
+# Zmienne środowiska (do prób; zwykle nie trzeba ich ustawiać):
+#   PODPISZPDF_API (https://api.github.com/repos/Orinoko357/PodpiszPdf),
+#   PODPISZPDF_KOPIE (~/kopie), PODPISZPDF_ZAPAS_MB (zapas miejsca, 200).
+
+# Polskie cudzysłowy „…” w komunikatach są zamierzone (SC1111).
+# shellcheck disable=SC1111
+
+set -euo pipefail
+umask 077
+
+GLOWNY=$(cd "$(dirname "$0")/.." && pwd)
+API=${PODPISZPDF_API:-https://api.github.com/repos/Orinoko357/PodpiszPdf}
+KOPIE=${PODPISZPDF_KOPIE:-$HOME/kopie}
+ZAPAS_MB=${PODPISZPDF_ZAPAS_MB:-200}
+CSPROJ=src/PodpiszPdf/PodpiszPdf.csproj
+KLUCZE=src/PodpiszPdf.Core/PodpisAktualizacji.cs
+PLIKI=(PodpiszPdf.msi PodpiszPdf.msi.sha256 PodpiszPdf.msi.sig PodpiszPdf.cer
+       PodpiszPdf-macOS-AppleSilicon.dmg PodpiszPdf-macOS-AppleSilicon.dmg.sha256
+       PodpiszPdf-macOS-Intel.dmg PodpiszPdf-macOS-Intel.dmg.sha256)
+
+blad() { echo "BŁĄD: $*" >&2; exit 1; }
+krok() { printf '\n== %s\n' "$*"; }
+info() { printf '   %s\n' "$*"; }
+pomoc() { sed -n '2,/^$/{s/^# \{0,1\}//;p}' "$0"; }
+
+TRYB=""
+PROBA=0
+ZACHOWAJ=0
+WERSJA=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        przed|po) [ -z "$TRYB" ] || blad "podano dwa tryby"; TRYB=$1 ;;
+        --proba) PROBA=1 ;;
+        --zachowaj) ZACHOWAJ=1 ;;
+        -h|--pomoc) pomoc; exit 0 ;;
+        -*) blad "nieznana opcja: $1 (pomoc: $0 --pomoc)" ;;
+        *) [[ "$1" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]] || blad "nieprawidłowa wersja: $1"
+           WERSJA=${1#v} ;;
+    esac
+    shift
+done
+[ -n "$TRYB" ] || blad "podaj tryb: przed albo po (pomoc: $0 --pomoc)"
+[ "$TRYB" = przed ] || [ "$PROBA" -eq 0 ] || blad "--proba dotyczy trybu przed"
+[ "$TRYB" = po ] || [ "$ZACHOWAJ" -eq 0 ] || blad "--zachowaj dotyczy trybu po"
+[ "$TRYB" = po ] || [ -z "$WERSJA" ] || blad "wersję podaje się tylko w trybie po"
+for p in git curl openssl python3; do command -v "$p" > /dev/null || blad "brak programu: $p"; done
+
+# Pobranie adresu; token (jeśli jest) idzie do curl przez stdin (-K -).
+pobierz() {
+    local adres=$1 cel=$2
+    if [ -n "${GH_TOKEN:-}" ] && [[ "$adres" == https://api.github.com/* ]]; then
+        printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+            curl -fsSL -K - -H 'Accept: application/vnd.github+json' -o "$cel" "$adres"
+    else
+        curl -fsSL -H 'Accept: application/vnd.github+json' -o "$cel" "$adres"
+    fi
+}
+
+# Wersja do czterech liczb, jak w programie (4.3 → 4.3.0.0).
+normalizuj() { python3 -I -c 'import sys; c=(sys.argv[1].split(".")+["0"]*4)[:4]; print(".".join(str(int(x)) for x in c))' "$1"; }
+# Czy $1 > $2 (wersje znormalizowane).
+nowsza() { python3 -I -c 'import sys; a,b=[tuple(map(int,x.split("."))) for x in sys.argv[1:3]]; sys.exit(0 if a>b else 1)' "$1" "$2"; }
+
+# Najnowsze wydanie PodpiszPdf z listy (jak Aktualizacje.NajnowszeWydanie): znacznik v<numer>,
+# bez roboczych i przedpremierowych; wydania weryfikator-v… pomijane. Wypisuje:
+# wiersz „WERSJA<TAB>ZNACZNIK”, potem „NAZWA<TAB>ROZMIAR<TAB>ADRES” dla każdego pliku.
+najnowsze() {
+    python3 -I - "$1" <<'PY'
+import json, re, sys
+lista = json.load(open(sys.argv[1], encoding="utf-8"))
+naj = None
+for w in lista if isinstance(lista, list) else []:
+    if w.get("draft") or w.get("prerelease"):
+        continue
+    z = w.get("tag_name") or ""
+    if not re.fullmatch(r"[vV][0-9]+(\.[0-9]+){1,3}", z):
+        continue
+    c = (z[1:].split(".") + ["0"] * 4)[:4]
+    k = tuple(int(x) for x in c)
+    if naj is None or k > naj[0]:
+        naj = (k, w)
+if naj is None:
+    sys.exit(3)
+k, w = naj
+print(".".join(map(str, k)) + "\t" + w["tag_name"])
+for a in w.get("assets") or []:
+    print("%s\t%s\t%s" % (a.get("name", ""), a.get("size", 0), a.get("browser_download_url", "")))
+PY
+}
+
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+
+przed() {
+    krok "Repozytorium: $GLOWNY"
+    git -C "$GLOWNY" rev-parse --git-dir > /dev/null 2>&1 || blad "to nie jest repozytorium git"
+    local galaz
+    galaz=$(git -C "$GLOWNY" rev-parse --abbrev-ref HEAD)
+    [ "$galaz" = main ] || blad "wydanie robi się z main, a bieżąca gałąź to $galaz"
+    [ -z "$(git -C "$GLOWNY" status --porcelain)" ] || blad "są niezatwierdzone zmiany (git status)"
+    git -C "$GLOWNY" fetch -q origin main
+    local lokalny zdalny
+    lokalny=$(git -C "$GLOWNY" rev-parse HEAD)
+    zdalny=$(git -C "$GLOWNY" rev-parse origin/main)
+    if [ "$lokalny" != "$zdalny" ]; then
+        git -C "$GLOWNY" merge-base --is-ancestor HEAD origin/main ||
+            blad "lokalne main ma commity spoza origin/main; wyrównaj ręcznie"
+        if [ "$PROBA" -eq 1 ]; then
+            info "próba: main za origin/main o $(git -C "$GLOWNY" rev-list --count HEAD..origin/main) commit(y); bez git pull"
+        else
+            info "$ git pull --ff-only origin main"
+            git -C "$GLOWNY" pull -q --ff-only origin main
+        fi
+    fi
+    local zrodlo=origin/main
+    info "main: $(git -C "$GLOWNY" log -1 --format='%h %s' "$zrodlo")"
+
+    krok "Wersja w $CSPROJ"
+    local w
+    w=$(git -C "$GLOWNY" show "$zrodlo:$CSPROJ" | sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' | head -n 1)
+    [ -n "$w" ] || blad "brak <Version> w $CSPROJ"
+    w=$(normalizuj "$w")
+    info "w repozytorium: $w"
+
+    krok "Ostatnie wydanie (to, które widzi program)"
+    pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
+    local wydana=""
+    if najnowsze "$T/wydania.json" > "$T/najnowsze.txt"; then wydana=$(head -n 1 "$T/najnowsze.txt" | cut -f1); fi
+    info "wydana: ${wydana:-brak wydań}"
+    if git -C "$GLOWNY" ls-remote --exit-code --tags origin "refs/tags/v$w" > /dev/null 2>&1; then
+        blad "znacznik v$w już istnieje; podnieś <Version> (ostatnia liczba +1), jeśli zmiana dotyczy programu"
+    fi
+    [ -z "$wydana" ] || nowsza "$w" "$wydana" ||
+        blad "wersja $w nie jest wyższa niż wydana $wydana; program by jej nie pobrał"
+
+    krok "Klucze podpisu aktualizacji w $KLUCZE"
+    local n
+    n=$(git -C "$GLOWNY" show "$zrodlo:$KLUCZE" | grep -c '"MFkw' || true)
+    [ "$n" -ge 1 ] || blad "brak kluczy publicznych w $KLUCZE"
+    info "kluczy publicznych: $n (główny i zapasowy)"
+
+    krok "Gotowe do wydania $w"
+    info "1. Przebieg Build dla main (Actions) zielony: build i macos."
+    info "2. Zadanie „wydanie” czeka na zatwierdzenie: Review deployments → Approve (właściciel)."
+    info "3. Po wydaniu: $0 po $w"
+}
+
+po() {
+    krok "Ostatnie wydanie (to, które widzi program)"
+    pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
+    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || blad "brak wydań PodpiszPdf (znacznik v<numer>)"
+    local naglowek w znacznik
+    naglowek=$(head -n 1 "$T/najnowsze.txt")
+    w=${naglowek%%$'\t'*}
+    znacznik=${naglowek#*$'\t'}
+    info "najnowsze: $znacznik"
+    if [ -n "$WERSJA" ] && [ "$(normalizuj "$WERSJA")" != "$w" ]; then
+        blad "najnowsze wydanie to $w, a nie $(normalizuj "$WERSJA"); program pobrałby $w"
+    fi
+
+    krok "Komplet plików"
+    local p rozmiar=0 linia
+    for p in "${PLIKI[@]}"; do
+        linia=$(awk -F'\t' -v n="$p" 'NR > 1 && $1 == n' "$T/najnowsze.txt")
+        [ -n "$linia" ] || blad "w wydaniu brak pliku $p"
+        rozmiar=$((rozmiar + $(cut -f2 <<< "$linia")))
+    done
+    info "komplet: ${#PLIKI[@]} plików, $((rozmiar / 1048576)) MB"
+
+    krok "Miejsce na dysku ($T)"
+    local wolne
+    wolne=$(df -Pk "$T" | awk 'NR == 2 {print int($4 / 1024)}')
+    [ "$wolne" -ge $((rozmiar / 1048576 + ZAPAS_MB)) ] ||
+        blad "za mało miejsca: wolne $wolne MB, potrzeba $((rozmiar / 1048576 + ZAPAS_MB)) MB"
+    info "wolne $wolne MB"
+
+    krok "Pobranie"
+    mkdir "$T/pliki"
+    for p in "${PLIKI[@]}"; do
+        pobierz "$(awk -F'\t' -v n="$p" 'NR > 1 && $1 == n {print $3}' "$T/najnowsze.txt")" "$T/pliki/$p" ||
+            blad "nie udało się pobrać $p"
+    done
+    info "pobrano"
+
+    krok "Sumy SHA-256"
+    local oczekiwana faktyczna
+    for p in PodpiszPdf.msi PodpiszPdf-macOS-AppleSilicon.dmg PodpiszPdf-macOS-Intel.dmg; do
+        oczekiwana=$(cut -d' ' -f1 "$T/pliki/$p.sha256" | tr 'A-F' 'a-f')
+        faktyczna=$(openssl dgst -sha256 -r "$T/pliki/$p" | cut -d' ' -f1)
+        [ "$oczekiwana" = "$faktyczna" ] || blad "suma $p się nie zgadza"
+        info "$p: zgodna"
+    done
+
+    krok "Podpis aktualizacji (jak PodpisAktualizacji.cs)"
+    local sha klucz i=0 ktory=""
+    sha=$(cut -d' ' -f1 "$T/pliki/PodpiszPdf.msi.sha256" | tr 'a-f' 'A-F')
+    printf 'PodpiszPdf-aktualizacja\nwersja=%s\nplik=PodpiszPdf.msi\nsha256=%s\n' "$w" "$sha" > "$T/wiadomosc.txt"
+    openssl base64 -d -A -in "$T/pliki/PodpiszPdf.msi.sig" -out "$T/podpis.der" 2> /dev/null ||
+        blad "podpis nie jest w formacie base64"
+    while read -r klucz; do
+        i=$((i + 1))
+        printf '%s' "$klucz" | openssl base64 -d -A -out "$T/klucz.der"
+        if openssl dgst -sha256 -verify "$T/klucz.der" -keyform DER -signature "$T/podpis.der" "$T/wiadomosc.txt" > /dev/null 2>&1; then
+            ktory=$i; break
+        fi
+    done < <(grep -o '"MFkw[A-Za-z0-9+/=]*"' "$GLOWNY/$KLUCZE" | tr -d '"')
+    [ "$i" -ge 1 ] || blad "brak kluczy publicznych w $KLUCZE"
+    [ -n "$ktory" ] || blad "podpis nieważny dla wszystkich kluczy; program zablokuje tę aktualizację"
+    info "ważny (klucz $ktory: $([ "$ktory" = 1 ] && echo główny || echo zapasowy))"
+
+    if [ "$ZACHOWAJ" -eq 1 ]; then
+        krok "Kopia plików wydania"
+        local cel=$KOPIE/podpiszpdf-v$w
+        [ ! -e "$cel" ] || blad "$cel już istnieje; usuń go albo pomiń --zachowaj"
+        mkdir -p "$KOPIE"
+        mv "$T/pliki" "$cel"
+        info "$cel"
+    fi
+
+    krok "Wydanie $w sprawdzone. Oględziny na komputerze użytkownika:"
+    info "1. Windows: pasek „Dostępna nowa wersja” → Zaktualizuj teraz (albo Ustawienia → Informacje → Sprawdź teraz);"
+    info "   po restarcie Ustawienia → Informacje pokazują $w."
+    info "2. Podpis próbny dokumentu kartą; podgląd i wizualizacja podpisu jak przed aktualizacją."
+    info "3. Ustawienia (logo, miejsce podpisu, znacznik czasu) zachowane; menu kontekstowe „Podpisz” działa."
+    info "4. macOS: program pokazuje odnośnik do nowego obrazu DMG; po instalacji uruchamia się i podpisuje."
+}
+
+"$TRYB"
