@@ -3,8 +3,14 @@
 Aplikacja WinUI 3 (Windows App SDK, .NET 10; logika w `PodpiszPdf.Core` na .NET 8) do kwalifikowanego podpisu PAdES plików PDF,
 od 4.3 także na macOS (`src/PodpiszPdf.Mac`, Avalonia 11, .NET 10).
 Do wersji 3.1.0.x program nazywał się **PodpisPdf** (stąd CN=PodpisPdf certyfikatu pakietu menu — zostaje do czasu
-certyfikatu Certum; `Instalacja.PrzeniesZeStarejNazwy` przenosi ustawienia i usuwa starą integrację). Opis w `README.md`,
-wymagania w `docs/SPECYFIKACJA.md`, lista testów z kartą w `docs/TESTY.md`. Rozmowa z użytkownikiem po polsku.
+certyfikatu Certum; `Instalacja.PrzeniesZeStarejNazwy` przenosi ustawienia i usuwa starą integrację). Opis projektu,
+wymagania, audyt, lista testów z kartą i historia: `docs/podpiszpdf-informacje-i-historia.md`. Rozmowa z użytkownikiem po polsku.
+
+## Zasady pracy
+
+- Projekt opisuje tylko plik `docs/podpiszpdf-informacje-i-historia.md`; aktualizuj go przy każdej zmianie.
+  Nie twórz osobnych plików z opisem, specyfikacją, audytem ani testami (`README.md` to tylko wizytówka).
+- PR robi agent (otwiera i scala) za zgodą Mateusza. Bez jego zgody PR zostaje otwarty.
 
 ## Wydania — obowiązkowo po każdej zmianie programu
 
