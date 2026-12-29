@@ -132,9 +132,14 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 - **Projekt opisuje tylko ten plik; aktualizuj go przy każdej zmianie.** Kopia w repozytorium i kopia lokalna
   (notatki zespołu) mają być identyczne — po każdej zmianie aktualizujemy obie. Nie zakładamy osobnych plików
   z opisem, specyfikacją, audytem ani testami; `README.md` to tylko wizytówka, `CLAUDE.md` — instrukcja pracy.
-- **PR robi agent (otwiera i scala) za zgodą Mateusza.** Bez jego zgody PR zostaje otwarty.
-- Zmiany idą na gałąź roboczą `sophie-work-in-progress`, a do `main` tylko przez PR. Wypchnięcie, PR i wydanie
-  wymagają zgody Mateusza — także wtedy, gdy `CLAUDE.md` każe wydawać po każdej zmianie programu bez pytania.
+- **Po każdej zmianie w kodzie agent prosi Carlę (audytorka kodu) o opinię i drobny audyt:** link do PR lub
+  commita, zakres zmiany, wyniki testów. Uwagi przyjęte przez agenta są poprawiane i wysyłane ponownie; spór po
+  drugim stanowisku rozstrzyga Mateusz.
+- **Po zielonym świetle od Carli agent sam otwiera i scala PR do `main`,** bez osobnej zgody Mateusza. Bez
+  zielonego światła PR zostaje otwarty.
+- Zmiany idą na gałąź roboczą `sophie-work-in-progress`, a do `main` tylko przez PR (zasada wyżej). Wydanie
+  nowej wersji zatwierdza właściciel w środowisku `wydanie` — także wtedy, gdy `CLAUDE.md` każe wydawać po
+  każdej zmianie programu bez pytania.
 
 ### Gałęzie
 
@@ -512,6 +517,8 @@ Poprawki z audytu (szczegóły w [sekcji 7](#7-audyt-z-października-2026)), wsz
 - Nowy skrypt `skrypty/sprawdz-wydanie.sh` (tryby `przed` i `po`) z testem `skrypty/testy/test-sprawdz-wydanie.sh`.
   Skrypt sprawdzono też na prawdziwym wydaniu v4.3.0.2: komplet plików, sumy i podpis aktualizacji kluczem
   głównym się zgadzają.
+- Zasada PR zmieniona (29.12.2026): zamiast „PR za zgodą Mateusza” — po każdej zmianie w kodzie opinia i drobny
+  audyt Carli, a po jej zielonym świetle agent sam scala PR do `main` (w `CLAUDE.md` i w sekcji 2).
 - Bez zmian w programie, `build.yml` i wydaniach. Bez nowej wersji. PR #6.
 
 ---
