@@ -14,7 +14,8 @@ wymagania, audyt, lista testów z kartą i historia: `docs/podpiszpdf-informacje
   zakres zmiany, wyniki testów. Uwagi przyjęte przez agenta są poprawiane i wysyłane ponownie; spór po drugim
   stanowisku rozstrzyga Mateusz.
 - Po zielonym świetle od Carli agent sam otwiera i scala PR do `main`, bez osobnej zgody Mateusza. Bez zielonego
-  światła PR zostaje otwarty.
+  światła PR zostaje otwarty. PR może być otwarty już przed audytem (link dla Carli); zielone światło dotyczy
+  scalenia. Wydanie nowej wersji nadal zatwierdza właściciel w środowisku `wydanie`.
 
 ## Wydania — obowiązkowo po każdej zmianie programu
 

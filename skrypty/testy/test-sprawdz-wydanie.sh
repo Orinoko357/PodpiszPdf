@@ -41,6 +41,7 @@ cp "$GLOWNY/skrypty/sprawdz-wydanie.sh" "$T/praca/skrypty/"
 git_ -C "$T/praca" add -A
 git_ -C "$T/praca" commit -qm start
 git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
+git -C "$T/zdalne.git" tag v4.3.0.2 main
 git clone -q -b main "$T/zdalne.git" "$T/repo"
 S=$T/repo/skrypty/sprawdz-wydanie.sh
 ok "plik kluczy ma oba klucze testowe" \
@@ -88,6 +89,58 @@ uruchom przed
 ok "przed: nowa wersja wyżej niż wydana → kod 0" '[ "$K" -eq 0 ] && grep -q "Gotowe do wydania 4.3.0.3" "$T/wy"'
 ok "przed: wydana to 4.3.0.2 (weryfikator, robocze i przedpremierowe pominięte)" 'grep -q "wydana: 4.3.0.2" "$T/wy"'
 ok "przed: dwa klucze" 'grep -q "kluczy publicznych: 2" "$T/wy"'
+ok "przed: znacznik sprawdzony (ls-remote kod 2)" 'grep -q "znacznik v4.3.0.3: jeszcze nie istnieje" "$T/wy"'
+
+# Odpowiedź API: zły JSON i obiekt błędu nie są „brakiem wydań”; pusta lista jest.
+cp "$T/api/releases" "$T/releases.dobre"
+printf '[{"tag_name": "v4.3' > "$T/api/releases"
+uruchom przed
+ok "przed: zły JSON z API → błąd, nie gotowe" '[ "$K" -ne 0 ] && grep -q "nie jest poprawnym JSON" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
+uruchom po
+ok "po: zły JSON z API → błąd" '[ "$K" -ne 0 ] && grep -q "nie jest poprawnym JSON" "$T/wy"'
+printf '{"message": "API rate limit exceeded"}' > "$T/api/releases"
+uruchom przed
+ok "przed: obiekt zamiast listy → błąd z treścią" '[ "$K" -ne 0 ] && grep -q "nie jest listą wydań: API rate limit" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
+printf '[1, 2]' > "$T/api/releases"
+uruchom przed
+ok "przed: lista nie-obiektów → błąd" '[ "$K" -ne 0 ] && grep -q "nie jest listą wydań" "$T/wy"'
+printf '[]' > "$T/api/releases"
+uruchom przed
+ok "przed: pusta lista → brak wydań, gotowe" '[ "$K" -eq 0 ] && grep -q "wydana: brak wydań" "$T/wy"'
+uruchom po
+ok "po: pusta lista → błąd brak wydań" '[ "$K" -ne 0 ] && grep -q "brak wydań PodpiszPdf" "$T/wy"'
+cp "$T/releases.dobre" "$T/api/releases"
+
+# git ls-remote kończy się błędem połączenia (128): to nie jest „brak znacznika”.
+mkdir -p "$T/atrapy-git"
+PRAWDZIWY_GIT=$(command -v git)
+cat > "$T/atrapy-git/git" <<SH
+#!/usr/bin/env bash
+[ "\$3" = ls-remote ] && { echo "fatal: unable to access origin" >&2; exit 128; }
+exec "$PRAWDZIWY_GIT" "\$@"
+SH
+chmod +x "$T/atrapy-git/git"
+PATH=$T/atrapy-git:$PATH uruchom przed
+ok "przed: ls-remote kod 128 → błąd, nie gotowe" '[ "$K" -ne 0 ] && grep -q "nie udało się sprawdzić znaczników.*kod 128" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
+
+# Wersja w csproj: Build bierze ją dosłownie, więc tylko cztery liczby bez zer wiodących.
+for zla in 4.3.1 4.3.0.03 4.3.0.3-beta; do
+    ustaw_wersje "$zla"; git_ -C "$T/praca" commit -qam "wersja $zla"; git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
+    uruchom przed --proba
+    ok "przed: <Version> $zla → błąd" '[ "$K" -ne 0 ] && grep -q "wymagane cztery liczby" "$T/wy"'
+done
+ustaw_wersje 4.3.0.3; git_ -C "$T/praca" commit -qam "wersja 4.3.0.3"; git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
+
+# Plik kluczy z jednym kluczem (zapasowy usunięty) → błąd.
+cp "$T/praca/src/PodpiszPdf.Core/PodpisAktualizacji.cs" "$T/klucze.dobre"
+python3 -I -c 'import sys; p=sys.argv[1]; k=open(sys.argv[2]).read().strip(); s=open(p).read(); open(p,"w").write(s.replace("\"" + k + "\"", "\"\""))' \
+    "$T/praca/src/PodpiszPdf.Core/PodpisAktualizacji.cs" "$T/k2.pub"
+git_ -C "$T/praca" commit -qam "jeden klucz"; git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
+uruchom przed --proba
+ok "przed: jeden klucz zamiast dwóch → błąd" '[ "$K" -ne 0 ] && grep -q "jest 1 różnych kluczy publicznych, oczekiwane 2" "$T/wy"'
+cp "$T/klucze.dobre" "$T/praca/src/PodpiszPdf.Core/PodpisAktualizacji.cs"
+git_ -C "$T/praca" commit -qam "dwa klucze"; git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
+git -C "$T/repo" pull -q --ff-only origin main
 
 echo zmiana > "$T/praca/zmiana.txt"; git_ -C "$T/praca" add -A; git_ -C "$T/praca" commit -qm zmiana
 git_ -C "$T/praca" push -q "$T/zdalne.git" HEAD:main
@@ -127,7 +180,19 @@ git -C "$T/repo" pull -q --ff-only origin main
 wydanie 4.3.0.3 1
 lista 4.3.0.2 4.3.0.3
 uruchom po 4.3.0.3
+ok "po: brak znacznika wydania w origin → błąd" '[ "$K" -ne 0 ] && grep -q "nie udało się pobrać znacznika v4.3.0.3" "$T/wy"'
+git -C "$T/zdalne.git" tag v4.3.0.3 main
+uruchom po 4.3.0.3
 ok "po: poprawne wydanie → kod 0, klucz główny" '[ "$K" -eq 0 ] && grep -q "ważny (klucz 1: główny)" "$T/wy" && grep -q "Wydanie 4.3.0.3 sprawdzone" "$T/wy"'
+ok "po: podaje źródło kluczy (znacznik i commit)" 'grep -q "klucze z: .* w v4.3.0.3 ($(git -C "$T/zdalne.git" rev-parse --short v4.3.0.3))" "$T/wy"'
+ok "po: czysta kopia bez ostrzeżeń" '! grep -q "uwaga:" "$T/wy"'
+
+# Lokalny plik kluczy podmieniony (klucz obcy): sprawdzenie i tak bierze klucze ze znacznika.
+cp "$T/repo/src/PodpiszPdf.Core/PodpisAktualizacji.cs" "$T/klucze.repo"
+sed -i "s#$(cat "$T/k1.pub")#$(cat "$T/k3.pub")#" "$T/repo/src/PodpiszPdf.Core/PodpisAktualizacji.cs"
+uruchom po
+ok "po: zmieniony lokalny plik kluczy → ostrzeżenie, klucze ze znacznika" '[ "$K" -eq 0 ] && grep -q "ważny (klucz 1: główny)" "$T/wy" && grep -q "uwaga: lokalny .* różni się od v4.3.0.3" "$T/wy" && grep -q "niezatwierdzone zmiany" "$T/wy"'
+cp "$T/klucze.repo" "$T/repo/src/PodpiszPdf.Core/PodpisAktualizacji.cs"
 ok "po: bez --zachowaj nic nie zostaje w kopiach" '[ ! -e "$T/kopie" ]'
 uruchom po v4.3.0.2
 ok "po: podana wersja nie jest najnowsza → błąd" '[ "$K" -ne 0 ] && grep -q "najnowsze wydanie to 4.3.0.3" "$T/wy"'

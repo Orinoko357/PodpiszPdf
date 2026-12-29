@@ -17,7 +17,8 @@
 #   -h, --pomoc  ta pomoc
 #
 # Wymaga: bash, git, curl, openssl, python3 (Linux, macOS, WSL).
-# Repozytorium: katalog nad skryptem. Token GitHub (opcjonalny, przy limicie
+# Repozytorium: katalog nad skryptem. Tryb po bierze klucze publiczne z kodu
+# wydanej wersji (znacznik v<WERSJA> pobrany z origin). Token GitHub (opcjonalny, przy limicie
 # zapytań API) czytany ze zmiennej GH_TOKEN i podawany curl przez stdin, nigdy
 # w poleceniu ani na ekranie.
 #
@@ -87,12 +88,22 @@ nowsza() { python3 -I -c 'import sys; a,b=[tuple(map(int,x.split("."))) for x in
 # Najnowsze wydanie PodpiszPdf z listy (jak Aktualizacje.NajnowszeWydanie): znacznik v<numer>,
 # bez roboczych i przedpremierowych; wydania weryfikator-v… pomijane. Wypisuje:
 # wiersz „WERSJA<TAB>ZNACZNIK”, potem „NAZWA<TAB>ROZMIAR<TAB>ADRES” dla każdego pliku.
+# Kody: 0 jest wydanie, 3 poprawna lista bez wydań PodpiszPdf, 4 odpowiedź nie jest
+# listą wydań (zły JSON, obiekt błędu API, limit zapytań).
 najnowsze() {
     python3 -I - "$1" <<'PY'
 import json, re, sys
-lista = json.load(open(sys.argv[1], encoding="utf-8"))
+try:
+    lista = json.load(open(sys.argv[1], encoding="utf-8"))
+except (ValueError, UnicodeDecodeError) as e:
+    print("odpowiedź API nie jest poprawnym JSON: %s" % e, file=sys.stderr)
+    sys.exit(4)
+if not isinstance(lista, list) or not all(isinstance(w, dict) for w in lista):
+    opis = lista.get("message", "") if isinstance(lista, dict) else type(lista).__name__
+    print("odpowiedź API nie jest listą wydań: %s" % str(opis)[:200], file=sys.stderr)
+    sys.exit(4)
 naj = None
-for w in lista if isinstance(lista, list) else []:
+for w in lista:
     if w.get("draft") or w.get("prerelease"):
         continue
     z = w.get("tag_name") or ""
@@ -121,7 +132,7 @@ przed() {
     galaz=$(git -C "$GLOWNY" rev-parse --abbrev-ref HEAD)
     [ "$galaz" = main ] || blad "wydanie robi się z main, a bieżąca gałąź to $galaz"
     [ -z "$(git -C "$GLOWNY" status --porcelain)" ] || blad "są niezatwierdzone zmiany (git status)"
-    git -C "$GLOWNY" fetch -q origin main
+    git -C "$GLOWNY" fetch -q origin main || blad "nie udało się pobrać origin/main (git fetch)"
     local lokalny zdalny
     lokalny=$(git -C "$GLOWNY" rev-parse HEAD)
     zdalny=$(git -C "$GLOWNY" rev-parse origin/main)
@@ -142,25 +153,37 @@ przed() {
     local w
     w=$(git -C "$GLOWNY" show "$zrodlo:$CSPROJ" | sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' | head -n 1)
     [ -n "$w" ] || blad "brak <Version> w $CSPROJ"
-    w=$(normalizuj "$w")
+    # Build wpisuje <Version> dosłownie do znacznika i do podpisanej wiadomości, a program
+    # sprawdza podpis z wersją czteroczęściową; obie postacie muszą być identyczne.
+    [[ "$w" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]] ||
+        blad "<Version> $w: wymagane cztery liczby bez zer wiodących (np. 4.3.0.3), inaczej podpis aktualizacji nie przejdzie w programie"
     info "w repozytorium: $w"
 
     krok "Ostatnie wydanie (to, które widzi program)"
     pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
-    local wydana=""
-    if najnowsze "$T/wydania.json" > "$T/najnowsze.txt"; then wydana=$(head -n 1 "$T/najnowsze.txt" | cut -f1); fi
+    local wydana="" kod=0
+    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || kod=$?
+    case $kod in
+        0) wydana=$(head -n 1 "$T/najnowsze.txt" | cut -f1) ;;
+        3) ;;
+        *) blad "nie da się ustalić ostatniego wydania (odpowiedź API wyżej)" ;;
+    esac
     info "wydana: ${wydana:-brak wydań}"
-    if git -C "$GLOWNY" ls-remote --exit-code --tags origin "refs/tags/v$w" > /dev/null 2>&1; then
-        blad "znacznik v$w już istnieje; podnieś <Version> (ostatnia liczba +1), jeśli zmiana dotyczy programu"
-    fi
+    kod=0
+    git -C "$GLOWNY" ls-remote --exit-code --tags origin "refs/tags/v$w" > /dev/null 2> "$T/ls-remote.txt" || kod=$?
+    case $kod in
+        0) blad "znacznik v$w już istnieje; podnieś <Version> (ostatnia liczba +1), jeśli zmiana dotyczy programu" ;;
+        2) info "znacznik v$w: jeszcze nie istnieje" ;;
+        *) cat "$T/ls-remote.txt" >&2; blad "nie udało się sprawdzić znaczników w origin (git ls-remote, kod $kod)" ;;
+    esac
     [ -z "$wydana" ] || nowsza "$w" "$wydana" ||
         blad "wersja $w nie jest wyższa niż wydana $wydana; program by jej nie pobrał"
 
-    krok "Klucze podpisu aktualizacji w $KLUCZE"
+    krok "Klucze podpisu aktualizacji w $KLUCZE ($zrodlo)"
     local n
-    n=$(git -C "$GLOWNY" show "$zrodlo:$KLUCZE" | grep -c '"MFkw' || true)
-    [ "$n" -ge 1 ] || blad "brak kluczy publicznych w $KLUCZE"
-    info "kluczy publicznych: $n (główny i zapasowy)"
+    n=$(git -C "$GLOWNY" show "$zrodlo:$KLUCZE" | grep -o '"MFkw[A-Za-z0-9+/=]*"' | sort -u | wc -l)
+    [ "$n" -eq 2 ] || blad "w $KLUCZE jest $n różnych kluczy publicznych, oczekiwane 2 (główny i zapasowy)"
+    info "kluczy publicznych: 2 (główny i zapasowy)"
 
     krok "Gotowe do wydania $w"
     info "1. Przebieg Build dla main (Actions) zielony: build i macos."
@@ -171,12 +194,20 @@ przed() {
 po() {
     krok "Ostatnie wydanie (to, które widzi program)"
     pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
-    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || blad "brak wydań PodpiszPdf (znacznik v<numer>)"
+    local kod=0
+    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || kod=$?
+    case $kod in
+        0) ;;
+        3) blad "brak wydań PodpiszPdf (znacznik v<numer>)" ;;
+        *) blad "nie da się ustalić ostatniego wydania (odpowiedź API wyżej)" ;;
+    esac
     local naglowek w znacznik
     naglowek=$(head -n 1 "$T/najnowsze.txt")
     w=${naglowek%%$'\t'*}
     znacznik=${naglowek#*$'\t'}
     info "najnowsze: $znacznik"
+    [ "$znacznik" = "v$w" ] ||
+        info "uwaga: znacznik $znacznik nie ma postaci v$w (cztery liczby); program sprawdza podpis dla $w"
     if [ -n "$WERSJA" ] && [ "$(normalizuj "$WERSJA")" != "$w" ]; then
         blad "najnowsze wydanie to $w, a nie $(normalizuj "$WERSJA"); program pobrałby $w"
     fi
@@ -215,6 +246,19 @@ po() {
     done
 
     krok "Podpis aktualizacji (jak PodpisAktualizacji.cs)"
+    # Klucze z kodu wydanej wersji (znacznik w origin), nie z bieżącej kopii roboczej.
+    git -C "$GLOWNY" rev-parse --git-dir > /dev/null 2>&1 || blad "to nie jest repozytorium git: $GLOWNY"
+    git -C "$GLOWNY" fetch -q origin "+refs/tags/$znacznik:refs/tags/$znacznik" ||
+        blad "nie udało się pobrać znacznika $znacznik z origin"
+    info "klucze z: $KLUCZE w $znacznik ($(git -C "$GLOWNY" rev-parse --short "$znacznik^{commit}"))"
+    git -C "$GLOWNY" show "$znacznik:$KLUCZE" > "$T/klucze.cs" 2> /dev/null || blad "brak $KLUCZE w $znacznik"
+    if ! git -C "$GLOWNY" diff --quiet "$znacznik" -- "$KLUCZE" 2> /dev/null; then
+        info "uwaga: lokalny $KLUCZE różni się od $znacznik (zmiany w gałęzi lub niezatwierdzone); użyto $znacznik"
+    fi
+    [ -z "$(git -C "$GLOWNY" status --porcelain)" ] || info "uwaga: w kopii roboczej są niezatwierdzone zmiany (git status)"
+    local n
+    n=$(grep -o '"MFkw[A-Za-z0-9+/=]*"' "$T/klucze.cs" | sort -u | wc -l)
+    [ "$n" -eq 2 ] || blad "w $KLUCZE ($znacznik) jest $n różnych kluczy publicznych, oczekiwane 2"
     local sha klucz i=0 ktory=""
     sha=$(cut -d' ' -f1 "$T/pliki/PodpiszPdf.msi.sha256" | tr 'a-f' 'A-F')
     printf 'PodpiszPdf-aktualizacja\nwersja=%s\nplik=PodpiszPdf.msi\nsha256=%s\n' "$w" "$sha" > "$T/wiadomosc.txt"
@@ -226,8 +270,7 @@ po() {
         if openssl dgst -sha256 -verify "$T/klucz.der" -keyform DER -signature "$T/podpis.der" "$T/wiadomosc.txt" > /dev/null 2>&1; then
             ktory=$i; break
         fi
-    done < <(grep -o '"MFkw[A-Za-z0-9+/=]*"' "$GLOWNY/$KLUCZE" | tr -d '"')
-    [ "$i" -ge 1 ] || blad "brak kluczy publicznych w $KLUCZE"
+    done < <(grep -o '"MFkw[A-Za-z0-9+/=]*"' "$T/klucze.cs" | tr -d '"')
     [ -n "$ktory" ] || blad "podpis nieważny dla wszystkich kluczy; program zablokuje tę aktualizację"
     info "ważny (klucz $ktory: $([ "$ktory" = 1 ] && echo główny || echo zapasowy))"
 

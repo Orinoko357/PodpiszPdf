@@ -136,7 +136,8 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
   commita, zakres zmiany, wyniki testów. Uwagi przyjęte przez agenta są poprawiane i wysyłane ponownie; spór po
   drugim stanowisku rozstrzyga Mateusz.
 - **Po zielonym świetle od Carli agent sam otwiera i scala PR do `main`,** bez osobnej zgody Mateusza. Bez
-  zielonego światła PR zostaje otwarty.
+  zielonego światła PR zostaje otwarty. PR może być otwarty już przed audytem (link dla Carli); zielone światło
+  dotyczy scalenia, nie wydania.
 - Zmiany idą na gałąź roboczą `sophie-work-in-progress`, a do `main` tylko przez PR (zasada wyżej). Wydanie
   nowej wersji zatwierdza właściciel w środowisku `wydanie` — także wtedy, gdy `CLAUDE.md` każe wydawać po
   każdej zmianie programu bez pytania.
@@ -281,10 +282,14 @@ Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token
 **A. Wydanie (opiekun, z klonu repozytorium na gałęzi `main`)**
 
 1. Zmiana programu jest scalona do `main` (PR), a `<Version>` w `src/PodpiszPdf/PodpiszPdf.csproj` podniesiona.
+   `<Version>` ma zawsze cztery liczby bez zer wiodących (np. `4.3.0.3`): *Build* wpisuje ją dosłownie do
+   znacznika i podpisanej wiadomości, a program sprawdza podpis z wersją czteroczęściową.
 2. `skrypty/sprawdz-wydanie.sh przed` wykonuje `git pull --ff-only` (z `--proba` tylko `git fetch`, bez zmian).
    Następnie sprawdza czyste drzewo i gałąź `main`, wersję z repozytorium względem ostatniego wydania (tak jak program:
-   znacznik `v<numer>`, bez `weryfikator-v…`, roboczych i przedpremierowych), brak znacznika `v<wersja>` i klucze
-   publiczne w `PodpisAktualizacji.cs`. Kończy się błędem, gdy wersja nie jest wyższa od wydanej.
+   znacznik `v<numer>`, bez `weryfikator-v…`, roboczych i przedpremierowych), brak znacznika `v<wersja>` i oba
+   klucze publiczne (główny i zapasowy) w `PodpisAktualizacji.cs` z `origin/main`. Kończy się błędem, gdy wersja
+   nie jest wyższa od wydanej, `<Version>` nie ma czterech liczb, odpowiedź API nie jest listą wydań albo nie da
+   się sprawdzić znaczników w `origin` (błąd połączenia to nie „brak znacznika”).
 3. Przebieg *Build* dla `main` musi być zielony (`build`, `macos`). Zadanie `wydanie` czeka na zatwierdzenie
    w środowisku `wydanie` (*Review deployments → Approve*, właściciel).
 4. `skrypty/sprawdz-wydanie.sh po <wersja>` pobiera najnowsze wydanie (to, które zobaczy program) i sprawdza:
@@ -292,7 +297,9 @@ Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token
    - komplet ośmiu plików;
    - miejsce na dysku;
    - sumy SHA-256 instalatora i obu DMG;
-   - podpis `PodpiszPdf.msi.sig`, tak jak robi to program (klucz główny albo zapasowy).
+   - podpis `PodpiszPdf.msi.sig`, tak jak robi to program (klucz główny albo zapasowy). Klucze publiczne bierze
+     z kodu wydanej wersji (znacznik `v<wersja>` z `origin`) i wypisuje znacznik i commit; ostrzega, gdy lokalny
+     plik kluczy różni się od wydanego albo są niezatwierdzone zmiany.
 
    Z `--zachowaj` zostawia pliki w `~/kopie/podpiszpdf-v<wersja>`: instalator do instalacji ręcznej albo powrotu
    do tej wersji. Istniejącej kopii nie nadpisuje.
@@ -334,7 +341,8 @@ Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token
 - Starsza wersja znów zaproponuje aktualizację do najnowszego wydania. Trwała naprawa to nowe wydanie z wyższym
   numerem: poprawka albo cofnięcie zmiany w kodzie. Usunięcie wydania nie cofa programu u tych, którzy już go
   zainstalowali (program instaluje tylko wyższy numer).
-- macOS: przeciągnij do *Aplikacji* starszy DMG z *Releases*.
+- macOS: pobierz starszy DMG z *Releases* (albo z `~/kopie/podpiszpdf-v<wersja>`), otwórz go i przeciągnij
+  PodpiszPdf do *Aplikacji*, zastępując obecną wersję.
 
 Elementy procedury serwerowej, których tu nie ma, bo nie mają odpowiednika w aplikacji instalowanej u użytkownika:
 podmiana katalogów na serwerze, kopia bazy, uprawnienia plików, opcje `--przywroc` i `-y`.
@@ -517,6 +525,9 @@ Poprawki z audytu (szczegóły w [sekcji 7](#7-audyt-z-października-2026)), wsz
 - Nowy skrypt `skrypty/sprawdz-wydanie.sh` (tryby `przed` i `po`) z testem `skrypty/testy/test-sprawdz-wydanie.sh`.
   Skrypt sprawdzono też na prawdziwym wydaniu v4.3.0.2: komplet plików, sumy i podpis aktualizacji kluczem
   głównym się zgadzają.
+- Poprawki po audycie Carli (pierwsza runda): zły JSON lub obiekt błędu z API i błąd `git ls-remote` przerywają
+  kontrolę zamiast udawać „brak wydań” albo „brak znacznika”; `<Version>` musi mieć cztery liczby; wymagane oba
+  klucze; tryb `po` bierze klucze ze znacznika wydania; dokładniejszy powrót do starszej wersji w macOS.
 - Zasada PR zmieniona (29.12.2026): zamiast „PR za zgodą Mateusza” — po każdej zmianie w kodzie opinia i drobny
   audyt Carli, a po jej zielonym świetle agent sam scala PR do `main` (w `CLAUDE.md` i w sekcji 2).
 - Bez zmian w programie, `build.yml` i wydaniach. Bez nowej wersji. PR #6.
