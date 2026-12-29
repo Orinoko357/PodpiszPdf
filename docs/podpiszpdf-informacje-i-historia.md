@@ -132,9 +132,15 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 - **Projekt opisuje tylko ten plik; aktualizuj go przy każdej zmianie.** Kopia w repozytorium i kopia lokalna
   (notatki zespołu) mają być identyczne — po każdej zmianie aktualizujemy obie. Nie zakładamy osobnych plików
   z opisem, specyfikacją, audytem ani testami; `README.md` to tylko wizytówka, `CLAUDE.md` — instrukcja pracy.
-- **PR robi agent (otwiera i scala) za zgodą Mateusza.** Bez jego zgody PR zostaje otwarty.
-- Zmiany idą na gałąź roboczą `sophie-work-in-progress`, a do `main` tylko przez PR. Wypchnięcie, PR i wydanie
-  wymagają zgody Mateusza — także wtedy, gdy `CLAUDE.md` każe wydawać po każdej zmianie programu bez pytania.
+- **Po każdej zmianie w kodzie agent prosi Carlę (audytorka kodu) o opinię i drobny audyt:** link do PR lub
+  commita, zakres zmiany, wyniki testów. Uwagi przyjęte przez agenta są poprawiane i wysyłane ponownie; spór po
+  drugim stanowisku rozstrzyga Mateusz.
+- **Po zielonym świetle od Carli agent sam otwiera i scala PR do `main`,** bez osobnej zgody Mateusza. Bez
+  zielonego światła PR zostaje otwarty. PR może być otwarty już przed audytem (link dla Carli); zielone światło
+  dotyczy scalenia, nie wydania.
+- Zmiany idą na gałąź roboczą `sophie-work-in-progress`, a do `main` tylko przez PR (zasada wyżej). Wydanie
+  nowej wersji zatwierdza właściciel w środowisku `wydanie` — także wtedy, gdy `CLAUDE.md` każe wydawać po
+  każdej zmianie programu bez pytania.
 
 ### Gałęzie
 
@@ -215,6 +221,7 @@ Dodatkowo:
 | `src/PodpiszPdf.Mac` | Interfejs dla macOS (Avalonia, .NET 10): te same strony, karta przez PKCS#11, PIN, pęk kluczy |
 | `instalator/macos` | `Info.plist` i skrypt paczki `.app` + obraz DMG |
 | `tests/PodpiszPdf.Tests` | Testy na certyfikatach testowych (RSA i ECDSA) z lokalnym serwerem znacznika czasu — bez karty i bez sieci; podpis przez PKCS#11 na karcie programowej SoftHSM2, gdy jest zainstalowana |
+| `skrypty/` | `sprawdz-wydanie.sh`: kontrola przed wydaniem i po nim (sumy, podpis aktualizacji); test w `skrypty/testy/` |
 | `tools/PodpisTestowy` | Narzędzie deweloperskie: podpis certyfikatem z pliku PFX do sprawdzenia formatu w Adobe/EU DSS |
 
 Podpis próbny z certyfikatem testowym (wymaga dostępu do TSA):
@@ -239,7 +246,7 @@ dotnet run --project tools/PodpisTestowy -- podpisz wniosek.pdf test.pfx haslo
      obrazu;
    - **wydanie**: podpis aktualizacji, wydanie z MSI, DMG i sumami, kontrola, że jest to najnowsze wydanie
      PodpiszPdf z kompletem plików.
-5. Po wydaniu: sprawdzenie, że wydanie istnieje i ma `PodpiszPdf.msi`; link dla użytkownika.
+5. Po wydaniu: `skrypty/sprawdz-wydanie.sh po <wersja>` (komplet plików, sumy, podpis); link dla użytkownika.
 
 ### Wydania
 
@@ -262,13 +269,101 @@ Każde wydanie zawiera `PodpiszPdf.msi`, `PodpiszPdf.msi.sha256`, `PodpiszPdf.ms
 aktualizację), `PodpiszPdf.cer` oraz obrazy dla macOS `PodpiszPdf-macOS-AppleSilicon.dmg` i `PodpiszPdf-macOS-Intel.dmg`
 (z sumami `.sha256`).
 
+### Procedura wydania i aktualizacji
+
+PodpiszPdf to program instalowany na komputerach użytkowników (Windows: MSI, macOS: DMG), wydawany przez GitHub
+Actions. Nie ma serwera, więc nie ma też skryptu podmiany na serwerze. Procedura ma dwie części: wydanie (opiekun)
+i aktualizacja u użytkownika. Skrypt `skrypty/sprawdz-wydanie.sh` sprawdza stan przed wydaniem i po nim. Niczego nie
+wydaje ani nie zmienia na GitHubie.
+
+Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token GitHub jest opcjonalny (zmienna
+`GH_TOKEN`, przy limicie zapytań API). Skrypt przekazuje go `curl` przez stdin, nigdy w poleceniu ani na ekranie.
+
+**A. Wydanie (opiekun, z klonu repozytorium na gałęzi `main`)**
+
+1. Zmiana programu jest scalona do `main` (PR), a `<Version>` w `src/PodpiszPdf/PodpiszPdf.csproj` podniesiona.
+   `<Version>` ma zawsze cztery liczby bez zer wiodących (np. `4.3.0.3`): *Build* wpisuje ją dosłownie do
+   znacznika i podpisanej wiadomości, a program sprawdza podpis z wersją czteroczęściową.
+2. `skrypty/sprawdz-wydanie.sh przed` wykonuje `git pull --ff-only` (z `--proba` tylko `git fetch`, bez zmian).
+   Następnie sprawdza czyste drzewo (błąd samego `git status` przerywa kontrolę) i gałąź `main`, wersję z repozytorium względem ostatniego wydania (tak jak program:
+   znacznik `v<numer>`, bez `weryfikator-v…`, roboczych i przedpremierowych), brak znacznika `v<wersja>` i oba
+   klucze publiczne (główny i zapasowy) w `PodpisAktualizacji.cs` z `origin/main`. Kończy się błędem, gdy wersja
+   nie jest wyższa od wydanej, `<Version>` nie ma czterech liczb, odpowiedź API nie jest pełną listą wydań albo nie
+   da się sprawdzić znaczników w `origin` (błąd połączenia to nie „brak znacznika”). Listę wydań pobiera ze
+   wszystkich stron API (nagłówek `Link`, do 20 stron po 100 wydań). Zły JSON, obiekt błędu, wydanie bez
+   `tag_name`, nieudane pobranie dowolnej strony albo więcej stron niż limit to błąd, a nie „brak wydań”.
+3. Przebieg *Build* dla `main` musi być zielony (`build`, `macos`). Zadanie `wydanie` czeka na zatwierdzenie
+   w środowisku `wydanie` (*Review deployments → Approve*, właściciel).
+4. `skrypty/sprawdz-wydanie.sh po <wersja>` pobiera najnowsze wydanie (to, które zobaczy program) i sprawdza:
+   - że jest to podana wersja;
+   - komplet ośmiu plików;
+   - miejsce na dysku;
+   - sumy SHA-256 instalatora i obu DMG;
+   - podpis `PodpiszPdf.msi.sig`, tak jak robi to program (klucz główny albo zapasowy). Klucze publiczne bierze
+     z kodu wydanej wersji (znacznik `v<wersja>` z `origin`) i wypisuje znacznik i commit. Znacznik pobiera tylko
+     do `FETCH_HEAD` (`git fetch --no-tags`), więc lokalnych znaczników nie zmienia; gdy lokalny znacznik o tej
+     samej nazwie wskazuje inny commit, ostrzega i używa wersji z `origin`. Ostrzega też, gdy lokalny plik kluczy
+     różni się od wydanego albo są niezatwierdzone zmiany; błąd `git status` lub `git diff` przerywa kontrolę.
+
+   Z `--zachowaj` zostawia pliki w `~/kopie/podpiszpdf-v<wersja>`: instalator do instalacji ręcznej albo powrotu
+   do tej wersji. Istniejącej kopii nie nadpisuje.
+5. Oględziny na jednym komputerze z Windows (lista wypisana przez skrypt):
+   - pasek aktualizacji i nowa wersja w *Ustawienia → Informacje*;
+   - podpis próbny kartą;
+   - zachowane ustawienia i działające menu kontekstowe;
+   - na macOS odnośnik do nowego DMG i podpis.
+
+**B. Aktualizacja u użytkownika**
+
+- **Windows, zwykle:** program sam sprawdza wydania (raz na dobę, w zasobniku co 6 godzin). Pasek
+  *Dostępna nowa wersja → Zaktualizuj teraz* pobiera MSI, sprawdza podpis i sumę, instaluje (UAC) i uruchamia
+  program ponownie. Program wraca także po odmowie w UAC lub błędzie i pokazuje kod wyniku `msiexec`.
+- **Windows, ręcznie albo na wielu komputerach (administrator):**
+  1. Pobierz `PodpiszPdf.msi` i `.sha256` z *Releases* (albo z kopii `--zachowaj`).
+  2. Sprawdź sumę poleceniem `certutil -hashfile PodpiszPdf.msi SHA256`.
+  3. Zainstaluj: `msiexec /i PodpiszPdf.msi /qn /l*v instalacja.log`.
+
+  Nowsza wersja zastępuje starszą (jeden wpis w *Aplikacjach*). Wersje do 4.3.0.1 wymagają jednej takiej instalacji
+  ręcznej (patrz [Sposób aktualizacji](#sposób-aktualizacji)).
+- **Kopia ustawień przed aktualizacją:** ustawienia i kopia logo są w `%APPDATA%\PodpiszPdf` (`config.json`,
+  `logo.*`) i zostają także po odinstalowaniu. Przed aktualizacją na wielu komputerach albo przed powrotem
+  do starszej wersji skopiuj ten folder, np.
+  `robocopy "%APPDATA%\PodpiszPdf" "%USERPROFILE%\kopie\PodpiszPdf-RRRR-MM-DD" config.json logo.*`.
+  Hasło do serwera znacznika czasu jest w `config.json` zaszyfrowane DPAPI. Kopię da się odczytać tylko na koncie
+  tego samego użytkownika Windows. Na innym koncie trzeba wpisać hasło ponownie.
+- **macOS:** program pokazuje odnośnik do DMG dla swojego procesora. Otwórz obraz i przeciągnij PodpiszPdf
+  do *Aplikacji*, zastępując starą wersję.
+
+**C. Powrót do poprzedniej wersji**
+
+- Nieudana instalacja MSI wycofuje się sama (transakcja Windows Installer). Poprzednia wersja zostaje,
+  a program uruchamia się z kodem błędu.
+- Instalator nie instaluje starszej wersji na nowszej (`MajorUpgrade`). Żeby wrócić:
+  1. Odinstaluj PodpiszPdf (*Aplikacje* albo `msiexec /x PodpiszPdf.msi /qn`).
+  2. Zainstaluj poprzedni `PodpiszPdf.msi` z *Releases* albo z `~/kopie/podpiszpdf-v<wersja>`.
+  3. W razie potrzeby przywróć kopię `%APPDATA%\PodpiszPdf`.
+- Starsza wersja znów zaproponuje aktualizację do najnowszego wydania. Trwała naprawa to nowe wydanie z wyższym
+  numerem: poprawka albo cofnięcie zmiany w kodzie. Usunięcie wydania nie cofa programu u tych, którzy już go
+  zainstalowali (program instaluje tylko wyższy numer).
+- macOS: pobierz starszy DMG z *Releases* (albo z `~/kopie/podpiszpdf-v<wersja>`), otwórz go i przeciągnij
+  PodpiszPdf do *Aplikacji*, zastępując obecną wersję.
+
+Elementy procedury serwerowej, których tu nie ma, bo nie mają odpowiednika w aplikacji instalowanej u użytkownika:
+podmiana katalogów na serwerze, kopia bazy, uprawnienia plików, opcje `--przywroc` i `-y`.
+
+Test skryptu (bez sieci, na atrapach w katalogu tymczasowym: sztuczne repozytorium, lista wydań, klucze testowe,
+atrapy `curl` do sprawdzenia tokenu i stronicowania, atrapa `git` do błędów `ls-remote` i `status`):
+`bash skrypty/testy/test-sprawdz-wydanie.sh`.
+
 ---
 
 ## 3. Historia wersji
 
 Repozytorium nie ma pliku `CHANGELOG.md` — historia poniżej powstała z gita, wydań GitHub i rozmów w sesjach.
 Numery PR: **#1** (PodpisPdf 3.0, scalony 10.10.2026), **#2** (PodpisPdf 3.1, scalony 11.10.2026),
-**#3** (ten dokument wraz z wersjami 3.1.0.4–4.3.0.2, które wcześniej były wydawane prosto z gałęzi roboczej).
+**#3** (ten dokument wraz z wersjami 3.1.0.4–4.3.0.2, które wcześniej były wydawane prosto z gałęzi roboczej),
+**#4** (opis Weryfikatora, scalony 29.12.2026), **#5** (gałąź robocza i jeden plik opisu, scalony 29.12.2026),
+**#6** (procedura wydania i aktualizacji).
 Wersje bez osobnego PR są oznaczone gałęzią i commitem.
 
 ### 1.x — pierwsza aplikacja (WinForms), 10.10.2026
@@ -423,7 +518,28 @@ Poprawki z audytu (szczegóły w [sekcji 7](#7-audyt-z-października-2026)), wsz
   i `docs/TESTY.md` przeniesiona do tego dokumentu (sekcje 5–8), trzy pliki z `docs/` usunięte; w `CLAUDE.md`
   i tutaj zapisane zasady: jeden plik opisu i PR-y robione przez agenta za zgodą Mateusza. Opis ręcznego
   przebiegu „Wydanie” z README zastąpiony opisem faktycznego wydania automatycznego. Bez zmian w kodzie i bez
-  nowej wersji. PR #5.
+  nowej wersji. PR #5 scalony 29.12.2026 metodą merge (commit scalenia `91ad3b0`); `main` i
+  `sophie-work-in-progress` mają po nim tę samą zawartość.
+
+### Procedura wydania i aktualizacji, 29.12.2026
+
+- Powstała procedura wydania i aktualizacji u użytkownika ([sekcja 2](#procedura-wydania-i-aktualizacji)). Jest
+  wzorowana na procedurze aktualizacji intranetu, ale dopasowana do programu instalowanego u użytkownika. Nie ma
+  podmiany na serwerze. Jest kontrola przed wydaniem i po nim, kopia ustawień, powrót do poprzedniej wersji
+  i oględziny.
+- Nowy skrypt `skrypty/sprawdz-wydanie.sh` (tryby `przed` i `po`) z testem `skrypty/testy/test-sprawdz-wydanie.sh`.
+  Skrypt sprawdzono też na prawdziwym wydaniu v4.3.0.2: komplet plików, sumy i podpis aktualizacji kluczem
+  głównym się zgadzają.
+- Poprawki po audycie Carli (pierwsza runda): zły JSON lub obiekt błędu z API i błąd `git ls-remote` przerywają
+  kontrolę zamiast udawać „brak wydań” albo „brak znacznika”; `<Version>` musi mieć cztery liczby; wymagane oba
+  klucze; tryb `po` bierze klucze ze znacznika wydania; dokładniejszy powrót do starszej wersji w macOS.
+- Poprawki po audycie Carli (druga runda): tryb `po` nie nadpisuje lokalnego znacznika (pobranie do `FETCH_HEAD`,
+  ostrzeżenie przy rozbieżności); błąd `git status` przerywa kontrolę w obu trybach; wydanie bez tekstowego
+  `tag_name` (np. `[{}]`) to błąd; lista wydań pobierana ze wszystkich stron API, a nieudana lub nadmiarowa
+  strona to błąd. Testy na atrapach dla wszystkich trzech przypadków.
+- Zasada PR zmieniona (29.12.2026): zamiast „PR za zgodą Mateusza” — po każdej zmianie w kodzie opinia i drobny
+  audyt Carli, a po jej zielonym świetle agent sam scala PR do `main` (w `CLAUDE.md` i w sekcji 2).
+- Bez zmian w programie, `build.yml` i wydaniach. Bez nowej wersji. PR #6.
 
 ---
 
@@ -462,6 +578,7 @@ Poprawki z audytu (szczegóły w [sekcji 7](#7-audyt-z-października-2026)), wsz
 | [`CLAUDE.md`](../CLAUDE.md) | instrukcja pracy dla sesji Claude Code: zasady wydań, budowanie, CI, macOS, integracja z Windows, wizualizacja |
 | [`LICENSE`](../LICENSE) | GNU AGPL-3.0 |
 | `src/PodpiszPdf.Core/Zasoby/LiberationSans-LICENSE.txt` | licencja czcionki Liberation Sans (SIL OFL 1.1) |
+| `skrypty/sprawdz-wydanie.sh` | kontrola wydania przed i po ([procedura](#procedura-wydania-i-aktualizacji)); test: `skrypty/testy/test-sprawdz-wydanie.sh` |
 | `.github/workflows/build.yml` | CI: budowa, testy, instalator, macOS, wydanie (komentarze opisują każdy krok) |
 | `instalator/PodpiszPdf.wxs`, `instalator/macos/` | instalator MSI (WiX 5), `Info.plist` i skrypt paczki `.app`/DMG |
 | `pakiet/AppxManifest.xml` | pakiet menu kontekstowego Windows 11 |
