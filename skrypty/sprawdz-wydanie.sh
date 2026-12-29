@@ -18,7 +18,7 @@
 #
 # Wymaga: bash, git, curl, openssl, python3 (Linux, macOS, WSL).
 # Repozytorium: katalog nad skryptem. Tryb po bierze klucze publiczne z kodu
-# wydanej wersji (znacznik v<WERSJA> pobrany z origin). Token GitHub (opcjonalny, przy limicie
+# wydanej wersji (znacznik v<WERSJA> z origin, lokalne znaczniki bez zmian). Token GitHub (opcjonalny, przy limicie
 # zapytań API) czytany ze zmiennej GH_TOKEN i podawany curl przez stdin, nigdy
 # w poleceniu ani na ekranie.
 #
@@ -70,14 +70,35 @@ done
 for p in git curl openssl python3; do command -v "$p" > /dev/null || blad "brak programu: $p"; done
 
 # Pobranie adresu; token (jeśli jest) idzie do curl przez stdin (-K -).
+# Opcjonalny $3: plik na nagłówki odpowiedzi (stronicowanie API).
 pobierz() {
-    local adres=$1 cel=$2
+    local adres=$1 cel=$2 naglowki=${3:-/dev/null}
     if [ -n "${GH_TOKEN:-}" ] && [[ "$adres" == https://api.github.com/* ]]; then
         printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
-            curl -fsSL -K - -H 'Accept: application/vnd.github+json' -o "$cel" "$adres"
+            curl -fsSL -K - -H 'Accept: application/vnd.github+json' -D "$naglowki" -o "$cel" "$adres"
     else
-        curl -fsSL -H 'Accept: application/vnd.github+json' -o "$cel" "$adres"
+        curl -fsSL -H 'Accept: application/vnd.github+json' -D "$naglowki" -o "$cel" "$adres"
     fi
+}
+
+# Cała lista wydań: API GitHub dzieli ją na strony (nagłówek Link, rel="next").
+# Pobiera kolejne strony do ostatniej; nazwy plików stron trafiają do $T/strony.txt.
+# Następna strona tylko z api.github.com; więcej niż MAKS_STRON stron to błąd (lista niepełna).
+MAKS_STRON=20
+pobierz_wydania() {
+    local adres="$API/releases?per_page=100" n=0
+    : > "$T/strony.txt"
+    while [ -n "$adres" ]; do
+        n=$((n + 1))
+        [ "$n" -le "$MAKS_STRON" ] || blad "lista wydań ma więcej niż $MAKS_STRON stron; przerwano, lista byłaby niepełna"
+        pobierz "$adres" "$T/wydania-$n.json" "$T/naglowki-$n.txt" ||
+            blad "nie udało się pobrać listy wydań (strona $n)"
+        echo "$T/wydania-$n.json" >> "$T/strony.txt"
+        adres=$(tr -d '\r' < "$T/naglowki-$n.txt" | grep -i '^link:' |
+            sed -n 's/.*<\([^>]*\)>; *rel="next".*/\1/p' | head -n 1 || true)
+        [ -z "$adres" ] || [[ "$adres" == https://api.github.com/* ]] ||
+            blad "nieoczekiwany adres następnej strony listy wydań: $adres"
+    done
 }
 
 # Wersja do czterech liczb, jak w programie (4.3 → 4.3.0.0).
@@ -85,28 +106,36 @@ normalizuj() { python3 -I -c 'import sys; c=(sys.argv[1].split(".")+["0"]*4)[:4]
 # Czy $1 > $2 (wersje znormalizowane).
 nowsza() { python3 -I -c 'import sys; a,b=[tuple(map(int,x.split("."))) for x in sys.argv[1:3]]; sys.exit(0 if a>b else 1)' "$1" "$2"; }
 
-# Najnowsze wydanie PodpiszPdf z listy (jak Aktualizacje.NajnowszeWydanie): znacznik v<numer>,
-# bez roboczych i przedpremierowych; wydania weryfikator-v… pomijane. Wypisuje:
+# Najnowsze wydanie PodpiszPdf ze stron listy (pliki wymienione w $1) (jak Aktualizacje.NajnowszeWydanie): znacznik
+# v<numer>, bez roboczych i przedpremierowych; wydania weryfikator-v… pomijane. Wypisuje:
 # wiersz „WERSJA<TAB>ZNACZNIK”, potem „NAZWA<TAB>ROZMIAR<TAB>ADRES” dla każdego pliku.
 # Kody: 0 jest wydanie, 3 poprawna lista bez wydań PodpiszPdf, 4 odpowiedź nie jest
-# listą wydań (zły JSON, obiekt błędu API, limit zapytań).
+# pełną listą wydań (zły JSON, obiekt błędu API, limit zapytań, wpis bez tag_name).
 najnowsze() {
     python3 -I - "$1" <<'PY'
 import json, re, sys
-try:
-    lista = json.load(open(sys.argv[1], encoding="utf-8"))
-except (ValueError, UnicodeDecodeError) as e:
-    print("odpowiedź API nie jest poprawnym JSON: %s" % e, file=sys.stderr)
-    sys.exit(4)
-if not isinstance(lista, list) or not all(isinstance(w, dict) for w in lista):
-    opis = lista.get("message", "") if isinstance(lista, dict) else type(lista).__name__
-    print("odpowiedź API nie jest listą wydań: %s" % str(opis)[:200], file=sys.stderr)
-    sys.exit(4)
+lista = []
+for n, plik in enumerate(open(sys.argv[1], encoding="utf-8").read().split("\n")[:-1], 1):
+    try:
+        strona = json.load(open(plik, encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        print("odpowiedź API (strona %d) nie jest poprawnym JSON: %s" % (n, e), file=sys.stderr)
+        sys.exit(4)
+    if not isinstance(strona, list) or not all(isinstance(w, dict) for w in strona):
+        opis = strona.get("message", "") if isinstance(strona, dict) else type(strona).__name__
+        print("odpowiedź API (strona %d) nie jest listą wydań: %s" % (n, str(opis)[:200]), file=sys.stderr)
+        sys.exit(4)
+    for w in strona:
+        z = w.get("tag_name")
+        if not isinstance(z, str) or not z.strip():
+            print("odpowiedź API (strona %d) jest niepełna: wydanie bez tag_name" % n, file=sys.stderr)
+            sys.exit(4)
+    lista += strona
 naj = None
 for w in lista:
     if w.get("draft") or w.get("prerelease"):
         continue
-    z = w.get("tag_name") or ""
+    z = w["tag_name"]
     if not re.fullmatch(r"[vV][0-9]+(\.[0-9]+){1,3}", z):
         continue
     c = (z[1:].split(".") + ["0"] * 4)[:4]
@@ -131,7 +160,9 @@ przed() {
     local galaz
     galaz=$(git -C "$GLOWNY" rev-parse --abbrev-ref HEAD)
     [ "$galaz" = main ] || blad "wydanie robi się z main, a bieżąca gałąź to $galaz"
-    [ -z "$(git -C "$GLOWNY" status --porcelain)" ] || blad "są niezatwierdzone zmiany (git status)"
+    local stan
+    stan=$(git -C "$GLOWNY" status --porcelain) || blad "git status zakończył się błędem; nie da się sprawdzić kopii roboczej"
+    [ -z "$stan" ] || blad "są niezatwierdzone zmiany (git status)"
     git -C "$GLOWNY" fetch -q origin main || blad "nie udało się pobrać origin/main (git fetch)"
     local lokalny zdalny
     lokalny=$(git -C "$GLOWNY" rev-parse HEAD)
@@ -160,9 +191,9 @@ przed() {
     info "w repozytorium: $w"
 
     krok "Ostatnie wydanie (to, które widzi program)"
-    pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
+    pobierz_wydania
     local wydana="" kod=0
-    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || kod=$?
+    najnowsze "$T/strony.txt" > "$T/najnowsze.txt" || kod=$?
     case $kod in
         0) wydana=$(head -n 1 "$T/najnowsze.txt" | cut -f1) ;;
         3) ;;
@@ -193,9 +224,9 @@ przed() {
 
 po() {
     krok "Ostatnie wydanie (to, które widzi program)"
-    pobierz "$API/releases?per_page=50" "$T/wydania.json" || blad "nie udało się pobrać listy wydań"
+    pobierz_wydania
     local kod=0
-    najnowsze "$T/wydania.json" > "$T/najnowsze.txt" || kod=$?
+    najnowsze "$T/strony.txt" > "$T/najnowsze.txt" || kod=$?
     case $kod in
         0) ;;
         3) blad "brak wydań PodpiszPdf (znacznik v<numer>)" ;;
@@ -248,14 +279,28 @@ po() {
     krok "Podpis aktualizacji (jak PodpisAktualizacji.cs)"
     # Klucze z kodu wydanej wersji (znacznik w origin), nie z bieżącej kopii roboczej.
     git -C "$GLOWNY" rev-parse --git-dir > /dev/null 2>&1 || blad "to nie jest repozytorium git: $GLOWNY"
-    git -C "$GLOWNY" fetch -q origin "+refs/tags/$znacznik:refs/tags/$znacznik" ||
+    # Pobranie bez celu: tylko do FETCH_HEAD, lokalne znaczniki zostają nietknięte.
+    git -C "$GLOWNY" fetch -q --no-tags origin "refs/tags/$znacznik" ||
         blad "nie udało się pobrać znacznika $znacznik z origin"
-    info "klucze z: $KLUCZE w $znacznik ($(git -C "$GLOWNY" rev-parse --short "$znacznik^{commit}"))"
-    git -C "$GLOWNY" show "$znacznik:$KLUCZE" > "$T/klucze.cs" 2> /dev/null || blad "brak $KLUCZE w $znacznik"
-    if ! git -C "$GLOWNY" diff --quiet "$znacznik" -- "$KLUCZE" 2> /dev/null; then
-        info "uwaga: lokalny $KLUCZE różni się od $znacznik (zmiany w gałęzi lub niezatwierdzone); użyto $znacznik"
+    local zrodlo lokalny_zn
+    zrodlo=$(git -C "$GLOWNY" rev-parse --verify -q "FETCH_HEAD^{commit}") ||
+        blad "znacznik $znacznik w origin nie wskazuje commita"
+    info "klucze z: $KLUCZE w $znacznik z origin (${zrodlo:0:7})"
+    if lokalny_zn=$(git -C "$GLOWNY" rev-parse --verify -q "refs/tags/$znacznik^{commit}"); then
+        [ "$lokalny_zn" = "$zrodlo" ] ||
+            info "uwaga: lokalny znacznik $znacznik wskazuje ${lokalny_zn:0:7}, a w origin ${zrodlo:0:7}; lokalnego nie zmieniono, użyto origin"
     fi
-    [ -z "$(git -C "$GLOWNY" status --porcelain)" ] || info "uwaga: w kopii roboczej są niezatwierdzone zmiany (git status)"
+    git -C "$GLOWNY" show "$zrodlo:$KLUCZE" > "$T/klucze.cs" 2> /dev/null || blad "brak $KLUCZE w $znacznik"
+    kod=0
+    git -C "$GLOWNY" diff --quiet "$zrodlo" -- "$KLUCZE" 2> /dev/null || kod=$?
+    case $kod in
+        0) ;;
+        1) info "uwaga: lokalny $KLUCZE różni się od $znacznik (zmiany w gałęzi lub niezatwierdzone); użyto $znacznik" ;;
+        *) blad "git diff zakończył się błędem (kod $kod)" ;;
+    esac
+    local stan
+    stan=$(git -C "$GLOWNY" status --porcelain) || blad "git status zakończył się błędem; nie da się sprawdzić kopii roboczej"
+    [ -z "$stan" ] || info "uwaga: w kopii roboczej są niezatwierdzone zmiany (git status)"
     local n
     n=$(grep -o '"MFkw[A-Za-z0-9+/=]*"' "$T/klucze.cs" | sort -u | wc -l)
     [ "$n" -eq 2 ] || blad "w $KLUCZE ($znacznik) jest $n różnych kluczy publicznych, oczekiwane 2"

@@ -285,11 +285,13 @@ Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token
    `<Version>` ma zawsze cztery liczby bez zer wiodących (np. `4.3.0.3`): *Build* wpisuje ją dosłownie do
    znacznika i podpisanej wiadomości, a program sprawdza podpis z wersją czteroczęściową.
 2. `skrypty/sprawdz-wydanie.sh przed` wykonuje `git pull --ff-only` (z `--proba` tylko `git fetch`, bez zmian).
-   Następnie sprawdza czyste drzewo i gałąź `main`, wersję z repozytorium względem ostatniego wydania (tak jak program:
+   Następnie sprawdza czyste drzewo (błąd samego `git status` przerywa kontrolę) i gałąź `main`, wersję z repozytorium względem ostatniego wydania (tak jak program:
    znacznik `v<numer>`, bez `weryfikator-v…`, roboczych i przedpremierowych), brak znacznika `v<wersja>` i oba
    klucze publiczne (główny i zapasowy) w `PodpisAktualizacji.cs` z `origin/main`. Kończy się błędem, gdy wersja
-   nie jest wyższa od wydanej, `<Version>` nie ma czterech liczb, odpowiedź API nie jest listą wydań albo nie da
-   się sprawdzić znaczników w `origin` (błąd połączenia to nie „brak znacznika”).
+   nie jest wyższa od wydanej, `<Version>` nie ma czterech liczb, odpowiedź API nie jest pełną listą wydań albo nie
+   da się sprawdzić znaczników w `origin` (błąd połączenia to nie „brak znacznika”). Listę wydań pobiera ze
+   wszystkich stron API (nagłówek `Link`, do 20 stron po 100 wydań). Zły JSON, obiekt błędu, wydanie bez
+   `tag_name`, nieudane pobranie dowolnej strony albo więcej stron niż limit to błąd, a nie „brak wydań”.
 3. Przebieg *Build* dla `main` musi być zielony (`build`, `macos`). Zadanie `wydanie` czeka na zatwierdzenie
    w środowisku `wydanie` (*Review deployments → Approve*, właściciel).
 4. `skrypty/sprawdz-wydanie.sh po <wersja>` pobiera najnowsze wydanie (to, które zobaczy program) i sprawdza:
@@ -298,8 +300,10 @@ Wymagania skryptu: bash, git, curl, openssl i python3 (Linux, macOS, WSL). Token
    - miejsce na dysku;
    - sumy SHA-256 instalatora i obu DMG;
    - podpis `PodpiszPdf.msi.sig`, tak jak robi to program (klucz główny albo zapasowy). Klucze publiczne bierze
-     z kodu wydanej wersji (znacznik `v<wersja>` z `origin`) i wypisuje znacznik i commit; ostrzega, gdy lokalny
-     plik kluczy różni się od wydanego albo są niezatwierdzone zmiany.
+     z kodu wydanej wersji (znacznik `v<wersja>` z `origin`) i wypisuje znacznik i commit. Znacznik pobiera tylko
+     do `FETCH_HEAD` (`git fetch --no-tags`), więc lokalnych znaczników nie zmienia; gdy lokalny znacznik o tej
+     samej nazwie wskazuje inny commit, ostrzega i używa wersji z `origin`. Ostrzega też, gdy lokalny plik kluczy
+     różni się od wydanego albo są niezatwierdzone zmiany; błąd `git status` lub `git diff` przerywa kontrolę.
 
    Z `--zachowaj` zostawia pliki w `~/kopie/podpiszpdf-v<wersja>`: instalator do instalacji ręcznej albo powrotu
    do tej wersji. Istniejącej kopii nie nadpisuje.
@@ -348,7 +352,8 @@ Elementy procedury serwerowej, których tu nie ma, bo nie mają odpowiednika w a
 podmiana katalogów na serwerze, kopia bazy, uprawnienia plików, opcje `--przywroc` i `-y`.
 
 Test skryptu (bez sieci, na atrapach w katalogu tymczasowym: sztuczne repozytorium, lista wydań, klucze testowe,
-atrapa `curl` do sprawdzenia tokenu): `bash skrypty/testy/test-sprawdz-wydanie.sh`.
+atrapy `curl` do sprawdzenia tokenu i stronicowania, atrapa `git` do błędów `ls-remote` i `status`):
+`bash skrypty/testy/test-sprawdz-wydanie.sh`.
 
 ---
 
@@ -528,6 +533,10 @@ Poprawki z audytu (szczegóły w [sekcji 7](#7-audyt-z-października-2026)), wsz
 - Poprawki po audycie Carli (pierwsza runda): zły JSON lub obiekt błędu z API i błąd `git ls-remote` przerywają
   kontrolę zamiast udawać „brak wydań” albo „brak znacznika”; `<Version>` musi mieć cztery liczby; wymagane oba
   klucze; tryb `po` bierze klucze ze znacznika wydania; dokładniejszy powrót do starszej wersji w macOS.
+- Poprawki po audycie Carli (druga runda): tryb `po` nie nadpisuje lokalnego znacznika (pobranie do `FETCH_HEAD`,
+  ostrzeżenie przy rozbieżności); błąd `git status` przerywa kontrolę w obu trybach; wydanie bez tekstowego
+  `tag_name` (np. `[{}]`) to błąd; lista wydań pobierana ze wszystkich stron API, a nieudana lub nadmiarowa
+  strona to błąd. Testy na atrapach dla wszystkich trzech przypadków.
 - Zasada PR zmieniona (29.12.2026): zamiast „PR za zgodą Mateusza” — po każdej zmianie w kodzie opinia i drobny
   audyt Carli, a po jej zielonym świetle agent sam scala PR do `main` (w `CLAUDE.md` i w sekcji 2).
 - Bez zmian w programie, `build.yml` i wydaniach. Bez nowej wersji. PR #6.

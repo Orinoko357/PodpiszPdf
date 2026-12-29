@@ -109,6 +109,15 @@ uruchom przed
 ok "przed: pusta lista → brak wydań, gotowe" '[ "$K" -eq 0 ] && grep -q "wydana: brak wydań" "$T/wy"'
 uruchom po
 ok "po: pusta lista → błąd brak wydań" '[ "$K" -ne 0 ] && grep -q "brak wydań PodpiszPdf" "$T/wy"'
+printf '[{}]' > "$T/api/releases"
+uruchom przed
+ok "przed: wpis bez tag_name ([{}]) → błąd, nie gotowe" '[ "$K" -ne 0 ] && grep -q "niepełna: wydanie bez tag_name" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
+printf '[{"tag_name": ""}]' > "$T/api/releases"
+uruchom po
+ok "po: pusty tag_name → błąd" '[ "$K" -ne 0 ] && grep -q "bez tag_name" "$T/wy"'
+printf '[{"tag_name": 4}]' > "$T/api/releases"
+uruchom przed
+ok "przed: tag_name nie jest tekstem → błąd" '[ "$K" -ne 0 ] && grep -q "bez tag_name" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
 cp "$T/releases.dobre" "$T/api/releases"
 
 # git ls-remote kończy się błędem połączenia (128): to nie jest „brak znacznika”.
@@ -150,6 +159,15 @@ ok "przed --proba: bez git pull" '[ "$K" -eq 0 ] && grep -q "bez git pull" "$T/w
 uruchom przed
 ok "przed: git pull --ff-only" '[ "$K" -eq 0 ] && [ "$(git -C "$T/repo" rev-parse HEAD)" = "$(git -C "$T/zdalne.git" rev-parse main)" ]'
 
+# git status kończy się błędem bez wyjścia: to nie jest czysta kopia robocza.
+cat > "$T/atrapy-git/git" <<SH
+#!/usr/bin/env bash
+[ "\$3" = status ] && exit 128
+exec "$PRAWDZIWY_GIT" "\$@"
+SH
+PATH=$T/atrapy-git:$PATH uruchom przed
+ok "przed: błąd git status → przerwanie, nie gotowe" '[ "$K" -ne 0 ] && grep -q "git status zakończył się błędem" "$T/wy" && ! grep -q "Gotowe" "$T/wy"'
+
 echo brud > "$T/repo/brud.txt"
 uruchom przed
 ok "przed: niezatwierdzone zmiany → błąd" '[ "$K" -ne 0 ] && grep -q "niezatwierdzone" "$T/wy"'
@@ -177,6 +195,8 @@ ustaw_wersje 4.3.0.3; git_ -C "$T/praca" commit -qam nowa; git_ -C "$T/praca" pu
 git -C "$T/repo" pull -q --ff-only origin main
 
 # --- po
+# git pull wyżej pobrał do klonu znacznik v4.3.0.3 (potem usunięty w origin); zaczynamy bez niego.
+git -C "$T/repo" tag -d v4.3.0.3 > /dev/null 2>&1 || true
 wydanie 4.3.0.3 1
 lista 4.3.0.2 4.3.0.3
 uruchom po 4.3.0.3
@@ -184,8 +204,19 @@ ok "po: brak znacznika wydania w origin → błąd" '[ "$K" -ne 0 ] && grep -q "
 git -C "$T/zdalne.git" tag v4.3.0.3 main
 uruchom po 4.3.0.3
 ok "po: poprawne wydanie → kod 0, klucz główny" '[ "$K" -eq 0 ] && grep -q "ważny (klucz 1: główny)" "$T/wy" && grep -q "Wydanie 4.3.0.3 sprawdzone" "$T/wy"'
-ok "po: podaje źródło kluczy (znacznik i commit)" 'grep -q "klucze z: .* w v4.3.0.3 ($(git -C "$T/zdalne.git" rev-parse --short v4.3.0.3))" "$T/wy"'
+ok "po: podaje źródło kluczy (znacznik i commit)" 'grep -qF "w v4.3.0.3 z origin ($(git -C "$T/zdalne.git" rev-parse v4.3.0.3 | cut -c1-7))" "$T/wy"'
+ok "po: znacznik nie trafił do lokalnych znaczników" '! git -C "$T/repo" rev-parse -q --verify refs/tags/v4.3.0.3 > /dev/null'
 ok "po: czysta kopia bez ostrzeżeń" '! grep -q "uwaga:" "$T/wy"'
+
+# Lokalny znacznik o tej samej nazwie wskazuje inny commit: zostaje bez zmian, klucze z origin.
+git_ -C "$T/repo" commit -q --allow-empty -m "lokalny pod znacznik"
+git -C "$T/repo" tag v4.3.0.3 HEAD
+LOKALNY_ZN=$(git -C "$T/repo" rev-parse v4.3.0.3)
+git -C "$T/repo" reset -q --hard origin/main
+uruchom po
+ok "po: rozbieżny lokalny znacznik → ostrzeżenie, podpis z origin" '[ "$K" -eq 0 ] && grep -q "uwaga: lokalny znacznik v4.3.0.3 wskazuje .*lokalnego nie zmieniono" "$T/wy" && grep -q "ważny (klucz 1: główny)" "$T/wy"'
+ok "po: lokalny znacznik zachował swój SHA" '[ "$(git -C "$T/repo" rev-parse v4.3.0.3)" = "$LOKALNY_ZN" ]'
+git -C "$T/repo" tag -d v4.3.0.3 > /dev/null
 
 # Lokalny plik kluczy podmieniony (klucz obcy): sprawdzenie i tak bierze klucze ze znacznika.
 cp "$T/repo/src/PodpiszPdf.Core/PodpisAktualizacji.cs" "$T/klucze.repo"
@@ -224,6 +255,53 @@ ok "po: brak pliku w wydaniu → błąd" '[ "$K" -ne 0 ] && grep -q "brak pliku 
 wydanie 4.3.0.3 1; lista 4.3.0.2 4.3.0.3
 PODPISZPDF_ZAPAS_MB=999999999 uruchom po
 ok "po: za mało miejsca → błąd przed pobraniem" '[ "$K" -ne 0 ] && grep -q "za mało miejsca" "$T/wy" && ! grep -q "== Pobranie" "$T/wy"'
+
+PATH=$T/atrapy-git:$PATH uruchom po
+ok "po: błąd git status → przerwanie" '[ "$K" -ne 0 ] && grep -q "git status zakończył się błędem" "$T/wy" && ! grep -q "sprawdzone" "$T/wy"'
+
+# Stronicowanie API (nagłówek Link): atrapa curl podaje strony releases-<n> z $T/strony-api,
+# a nagłówek Link z następną stroną, dopóki n < liczba w pliku $T/strony-api/ile.
+# Najnowsze wydanie jest dopiero na stronie 2; bez niej skrypt wziąłby starsze.
+mkdir -p "$T/atrapy-str" "$T/strony-api"
+PRAWDZIWY_CURL=$(command -v curl)
+cat > "$T/atrapy-str/curl" <<SH
+#!/usr/bin/env bash
+a=() d=/dev/null
+while [ \$# -gt 0 ]; do
+    case "\$1" in
+        -D) d=\$2; shift 2; continue ;;
+        https://api.github.com/*)
+            n=\$(sed -n 's/.*[?&]page=\([0-9]*\).*/\1/p' <<< "\$1"); n=\${n:-1}
+            [ -f "$T/strony-api/releases-\$n" ] || exit 22
+            : > "\$d"
+            if [ "\$n" -lt "\$(cat "$T/strony-api/ile")" ]; then
+                printf 'link: <https://api.github.com/repositories/1/releases?per_page=100&page=%s>; rel="next", <https://api.github.com/repositories/1/releases?per_page=100&page=99>; rel="last"\r\n' \$((n + 1)) > "\$d"
+            fi
+            a+=("file://$T/strony-api/releases-\$n"); shift; continue ;;
+    esac
+    a+=("\$1"); shift
+done
+exec "$PRAWDZIWY_CURL" "\${a[@]}"
+SH
+chmod +x "$T/atrapy-str/curl"
+python3 -I -c 'import json, sys
+l = json.load(open(sys.argv[1]))
+nowe = [w for w in l if w["tag_name"] == "v4.3.0.3"]
+json.dump([w for w in l if w not in nowe], open(sys.argv[2] + "/releases-1", "w"))
+json.dump(nowe, open(sys.argv[2] + "/releases-2", "w"))' "$T/api/releases" "$T/strony-api"
+echo 2 > "$T/strony-api/ile"
+PATH=$T/atrapy-str:$PATH PODPISZPDF_API=https://api.github.com/repos/test/test uruchom po
+ok "stronicowanie: po czyta stronę 2 (najnowsze 4.3.0.3)" '[ "$K" -eq 0 ] && grep -q "najnowsze: v4.3.0.3" "$T/wy"'
+printf '{"message": "Server Error"}' > "$T/strony-api/releases-2"
+PATH=$T/atrapy-str:$PATH PODPISZPDF_API=https://api.github.com/repos/test/test uruchom po
+ok "stronicowanie: zła strona 2 → błąd" '[ "$K" -ne 0 ] && grep -q "strona 2) nie jest listą wydań" "$T/wy"'
+rm "$T/strony-api/releases-2"
+PATH=$T/atrapy-str:$PATH PODPISZPDF_API=https://api.github.com/repos/test/test uruchom po
+ok "stronicowanie: brak strony 2 → błąd pobrania" '[ "$K" -ne 0 ] && grep -q "nie udało się pobrać listy wydań (strona 2)" "$T/wy"'
+for n in $(seq 2 21); do printf '[]' > "$T/strony-api/releases-$n"; done
+echo 21 > "$T/strony-api/ile"
+PATH=$T/atrapy-str:$PATH PODPISZPDF_API=https://api.github.com/repos/test/test uruchom po
+ok "stronicowanie: za dużo stron → błąd (lista niepełna)" '[ "$K" -ne 0 ] && grep -q "więcej niż 20 stron" "$T/wy"'
 
 # Token tylko przez stdin curl: atrapa curl dla api.github.com zapisuje argumenty i stdin.
 mkdir -p "$T/atrapy"
