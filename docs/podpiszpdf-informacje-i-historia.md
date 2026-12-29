@@ -109,7 +109,7 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 ### Sposób aktualizacji
 
 - **Windows**: program raz na dobę (i co 6 godzin w zasobniku) czyta listę wydań repozytorium
-  `Orinoko357/PodpiszPdf` i wybiera najwyższą wersję ze znacznikiem `v<numer>` (pomija wydania weryfikatora
+  `Orinoko357/PodpiszPdf` i wybiera najwyższą wersję ze znacznikiem `v<numer>` (pomija stare wydania weryfikatora
   `weryfikator-v…`, robocze i przedpremierowe). Pasek *Dostępna nowa wersja* → *Zaktualizuj teraz*: pobranie
   `PodpiszPdf.msi`, sprawdzenie podpisu `.sig` i sumy `.sha256`, instalacja (UAC), ponowne uruchomienie z kodem
   wyniku msiexec. Ręcznie: *Ustawienia → Informacje → Sprawdź teraz*.
@@ -131,7 +131,7 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 | `claude/work-in-progress` | gałąź robocza sesji Claude Code (od grudnia 2026); po scaleniu PR wyrównywana do `main` |
 | `claude/new-session-sznvwc` | wcześniejsza gałąź robocza (październik–grudzień 2026); z niej wychodziły wydania 3.1.0.4–4.3.0.2, scalona do `main` razem z tym dokumentem |
 | `zrzuty-ekranu` | generowana przez CI — zrzuty ekranu programu dla Windows w obu motywach |
-| `zrzuty-weryfikator` | zrzuty ekranu weryfikatora (osobnego narzędzia wydawanego w tym repozytorium jako `weryfikator-v…`) |
+| `zrzuty-weryfikator` | zrzuty ekranu weryfikatora — osobnego programu, który od 28.12.2026 ma własne repozytorium [`Orinoko357/weryfikator`](https://github.com/Orinoko357/weryfikator); gałąź `weryfikator` usunięto wtedy z tego repozytorium, a jego stare wydania `weryfikator-v1.0.0.0`–`v1.2.0.0` zostały w wydaniach PodpiszPdf (program je pomija) |
 
 ### Wersje
 
@@ -301,6 +301,14 @@ Poprawki z audytu (szczegóły w `AUDYT-2026-10.md`), wszystkie w PR #3:
   niedostępne repozytorium zgłaszane jako błąd, to samo w wersji dla macOS i w CI (`26b2c36`). Z wersji
   ≤ 4.3.0.1 jednorazowa ręczna instalacja 4.3.0.2. PR #3.
 
+### Weryfikator w osobnym repozytorium, 28.12.2026
+
+- Weryfikator (narzędzie do sprawdzania podpisów, wcześniej rozwijane na gałęzi `weryfikator` tego repozytorium)
+  przeniesiono z historią do własnego repozytorium [`Orinoko357/weryfikator`](https://github.com/Orinoko357/weryfikator);
+  tam powstają jego kolejne wersje i wydania. Gałąź `weryfikator` usunięto z PodpiszPdf.
+- Stare wydania `weryfikator-v1.0.0.0`–`v1.2.0.0` zostały w wydaniach PodpiszPdf; program je pomija (filtr
+  znacznika `v<numer>` z 4.3.0.2), więc nie wpływają na aktualizacje. Bez zmian w kodzie i bez nowej wersji.
+
 ---
 
 ## 4. Wnioski
@@ -310,8 +318,9 @@ Poprawki z audytu (szczegóły w `AUDYT-2026-10.md`), wszystkie w PR #3:
    (przycinanie, jeden plik, usuwanie tłumaczeń) psuła start i została wycofana.
 2. **Aktualizacja to osobna funkcja do testowania.** Zmiana źródła aktualizacji (repozytorium wydań → główne
    repozytorium, `releases/latest` → lista) odcina wcześniejsze wersje — trzeba to zakomunikować i przewidzieć
-   ręczną instalację. Błędy sieci nie mogą wyglądać jak „masz najnowszą wersję”. Wspólne repozytorium z innym
-   programem (weryfikator) wymaga filtrowania wydań po znaczniku.
+   ręczną instalację. Błędy sieci nie mogą wyglądać jak „masz najnowszą wersję”. Wydania innego programu
+   w tym samym repozytorium (weryfikator do 28.12.2026; jego stare wydania wciąż tu są) wymagają filtrowania
+   wydań po znaczniku.
 3. **Bezpieczeństwo przez niezależny podpis.** Podpis ECDSA aktualizacji kluczem spoza repozytorium chroni nawet
    przy przejętym koncie GitHub; klucz zapasowy offline pozwala go wymienić.
 4. **Biblioteki natywne mają własne zasady:** PDFium tylko z jednego wątku i z trwałymi strukturami; PKCS#11
