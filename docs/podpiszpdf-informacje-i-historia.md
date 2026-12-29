@@ -128,10 +128,13 @@ Linia oddzielająca logo, Akcent kolorystyczny, Data pod kreską, Pieczątka (be
 | Gałąź | Rola |
 |---|---|
 | `main` | gałąź główna; zmiany trafiają przez pull request i scalenie |
-| `claude/work-in-progress` | gałąź robocza sesji Claude Code (od grudnia 2026); po scaleniu PR wyrównywana do `main` |
-| `claude/new-session-sznvwc` | wcześniejsza gałąź robocza (październik–grudzień 2026); z niej wychodziły wydania 3.1.0.4–4.3.0.2, scalona do `main` razem z tym dokumentem |
-| `zrzuty-ekranu` | generowana przez CI — zrzuty ekranu programu dla Windows w obu motywach |
-| `zrzuty-weryfikator` | zrzuty ekranu weryfikatora — osobnego programu, który od 28.12.2026 ma własne repozytorium [`Orinoko357/weryfikator`](https://github.com/Orinoko357/weryfikator); gałąź `weryfikator` usunięto wtedy z tego repozytorium, a jego stare wydania `weryfikator-v1.0.0.0`–`v1.2.0.0` zostały w wydaniach PodpiszPdf (program je pomija) |
+| `sophie-work-in-progress` | gałąź robocza (od 29.12.2026); z niej idą pull requesty do `main` |
+| `zrzuty-ekranu` | nie jest gałęzią pracy — przebieg `Build` tworzy ją od nowa po każdym wypchnięciu (zrzuty ekranu programu dla Windows w obu motywach) |
+
+Porządki 29.12.2026: wszystko scalono do `main`, a pozostałe gałęzie (`claude/work-in-progress`, `claude/new-session-sznvwc`,
+`zrzuty-weryfikator` i ówczesna `zrzuty-ekranu`) przeznaczono do usunięcia; ich ostatnie commity są zapisane, więc można je odtworzyć.
+Weryfikator ma od 28.12.2026 własne repozytorium [`Orinoko357/weryfikator`](https://github.com/Orinoko357/weryfikator);
+jego stare wydania `weryfikator-v1.0.0.0`–`v1.2.0.0` zostały w wydaniach PodpiszPdf (program je pomija).
 
 ### Wersje
 
